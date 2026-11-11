@@ -1,0 +1,98 @@
+import pytest
+
+from lazypen.catalog import get_catalog
+from lazypen.config import ConfigurationError
+from lazypen.models import Environment, PlanningContext, TestDefinition, TestSelection
+from lazypen.planner import build_plan
+
+
+def context(**patch):
+    data = {
+        "id": "dev", "name": "dev",
+        "targets": [{"id": "web", "kind": "url", "value": "https://localhost"}],
+        "scope": {"allowed_hosts": ["localhost"], "allowed_ports": [443]},
+    }
+    return PlanningContext(environment=Environment(**(data | patch)), registered=True)
+
+
+def test_builtin_unimplemented_and_deterministic():
+    plan = build_plan(context(), get_catalog())
+    assert [item.test_id for item in plan.items] == [
+        "http.headers", "network.services", "source.stack", "tls.configuration",
+    ]
+    assert [i.status for i in plan.items] == [
+        "unavailable", "excluded", "excluded", "unavailable",
+    ]
+    assert len({(i.target_id, i.test_id) for i in plan.items}) == 4
+
+
+def test_explicit_only_does_not_extend_profile():
+    plan = build_plan(context(), get_catalog(),
+                      TestSelection(include_tests=["http.headers"]), explicit_only=True)
+    assert plan.items[0].reason == "not_implemented"
+    assert all(i.reason == "profile_excluded" for i in plan.items[1:])
+
+
+def test_exclusions_win_over_inclusions():
+    plan = build_plan(context(), get_catalog(), TestSelection(
+        include_tests=["http.headers"], exclude_tests=["http.headers"],
+    ))
+    assert plan.items[0].reason == "explicitly_excluded"
+
+
+@pytest.mark.parametrize("selection", [
+    TestSelection(include_tests=["absent"]), TestSelection(exclude_tests=["absent"]),
+    TestSelection(include_groups=["absent"]),
+])
+def test_unknown_selection_rejected(selection):
+    with pytest.raises(ConfigurationError):
+        build_plan(context(), get_catalog(), selection)
+
+
+def test_http_does_not_plan_tls():
+    ctx = context(targets=[{"id": "web", "kind": "url", "value": "http://localhost"}],
+                  scope={"allowed_hosts": ["localhost"], "allowed_ports": [80]})
+    assert build_plan(ctx, get_catalog()).items[-1].reason == "https_required"
+
+
+def synthetic(**patch):
+    return (TestDefinition(**({
+        "id": "check", "group": "http", "description": "fixture",
+        "effects": ["low_impact"], "target_kinds": ["url"], "implemented": True,
+    } | patch)),)
+
+
+@pytest.mark.parametrize("features,status,warning", [
+    ({"upload": False}, "excluded", False),
+    ({}, "eligible", True),
+    ({"upload": True}, "eligible", False),
+])
+def test_missing_feature_is_not_assumed_false(features, status, warning):
+    plan = build_plan(context(components={"features": features}),
+                      synthetic(required_features=["upload"]))
+    assert plan.items[0].status == status
+    assert bool(plan.items[0].warnings) is warning
+    if status == "excluded":
+        assert plan.items[0].reason == "missing_feature"
+
+
+def test_policy_exclusion_and_unavailable():
+    ctx = context()
+    assert build_plan(ctx, synthetic(effects=["extract_data"])).items[0].reason == (
+        "destructive_disabled"
+    )
+    assert build_plan(ctx, synthetic(implemented=False)).items[0].status == "unavailable"
+
+
+def test_out_of_scope_target_rejected():
+    with pytest.raises(ConfigurationError):
+        build_plan(context(scope={}), get_catalog(), TestSelection(profile="source"))
+
+
+def test_profile_and_group_selection():
+    plan = build_plan(context(), get_catalog(), TestSelection(profile="network"))
+    assert plan.items[0].reason == "profile_excluded"
+    plan = build_plan(context(), get_catalog(), TestSelection(
+        profile="network", include_groups=["http"],
+    ))
+    assert plan.items[0].reason == "not_implemented"

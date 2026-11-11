@@ -1,0 +1,13 @@
+schema_version: "1.0"
+id: development
+name: Applicazione locale
+targets:
+  - id: web
+    kind: url
+    value: http://127.0.0.1:8000
+scope:
+  allowed_hosts: [127.0.0.1]
+  allowed_ports: [8000]
+tests:
+  profile: application
+destructive_enabled: false
