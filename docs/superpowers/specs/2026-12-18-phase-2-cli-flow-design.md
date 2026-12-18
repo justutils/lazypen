@@ -1,6 +1,6 @@
 # lazypen — Design fase 2: primo flusso completo dalla CLI
 
-Stato: in attesa di approvazione dell'utente. Precisa la fase 2 del [design MVP](2026-11-11-lazypen-design.md), che resta valido dove questo documento non dice altro. Le voci marcate *(scelta mia)* sono decisioni tecniche dell'assistente, non richieste dall'utente.
+Stato: approvato dall'utente il 2026-12-18. Precisa la fase 2 del [design MVP](2026-11-11-lazypen-design.md), che resta valido dove questo documento non dice altro. Le voci marcate *(scelta mia)* sono decisioni tecniche dell'assistente, non richieste dall'utente.
 
 ## Intento
 
