@@ -1,9 +1,11 @@
+import inspect
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
-from lazypen.report import exit_code, render_summary, render_terminal
+from lazypen.report import REASON_TEXT, exit_code, render_summary, render_terminal
 from lazypen.results import (
     CheckResult,
     Finding,
@@ -218,3 +220,73 @@ def test_gap_on_whole_check():
     assert "percorso" not in terminal
     summary = render_summary(manifest(), results(whole))
     assert "tempo scaduto sull'intero controllo" in summary
+
+
+SRC = Path(__file__).resolve().parent.parent / "src" / "lazypen"
+
+
+def _found(patterns: list[str], *texts: str) -> set[str]:
+    return {m for text in texts for p in patterns for m in re.findall(p, text)}
+
+
+def _returns(function) -> set[str]:
+    return set(re.findall(r'return "([a-z_]+)"', inspect.getsource(function)))
+
+
+def test_every_check_reason_has_italian_text():
+    from lazypen import compare, engine
+    from lazypen.checks import common
+
+    texts = [
+        (SRC / name).read_text()
+        for name in (
+            "net.py",
+            "engine.py",
+            "compare.py",
+            "policy.py",
+            "checks/common.py",
+            "checks/exposures.py",
+            "checks/page.py",
+        )
+    ]
+    reasons = _found(
+        [
+            r'RequestFailure\("([a-z_]+)"\)',
+            r'allowed=False, reason="([a-z_]+)"',
+            r'OpenProblem\([^)]*reason="([a-z_]+)"',
+            r'Gap\([^)]*reason="([a-z_]+)"',
+            r'reason: str \| None = "([a-z_]+)"',
+            r'_closed\([^,()]+, "[a-z]+", "([a-z_]+)"\)',
+            r'_failures\[host\] = "([a-z_]+)"',
+            r'_failures\[host\] = "[a-z_]+" if candidates else "([a-z_]+)"',
+            r'setdefault\(host, "([a-z_]+)"\)',
+            r'result\("failed", "([a-z_]+)"',
+        ],
+        *texts,
+    )
+    reasons |= _returns(compare._unverifiable_reason) | _returns(compare._gap_reason)
+    reasons |= _returns(engine._Run._revalidate) | _returns(common.gap_reason)
+    reasons |= {f"check_{status}" for status in ("failed", "skipped", "cancelled")}
+    # Il controllo deve trovare davvero i motivi, non un insieme vuoto.
+    assert {"timeout", "dns_error", "response_changed", "internal_error"} <= reasons
+    missing = sorted(reasons - set(REASON_TEXT))
+    assert missing == []
+    assert REASON_TEXT["response_changed"] == "risposta diversa dalla precedente"
+
+
+def test_every_plan_reason_has_italian_text():
+    from lazypen.render import REASONS
+
+    reasons = _found(
+        [
+            r'(?<!status, )reason = "([a-z_]+)"',
+            r'status, reason = "[a-z]+", "([a-z_]+)"',
+            r'reason = "[a-z_]+" if by_origin else "([a-z_]+)"',
+            r'"reason": "([a-z_]+)"',
+            r'reason="([a-z_]+)"',
+        ],
+        (SRC / "planner.py").read_text(),
+        (SRC / "policy.py").read_text(),
+    )
+    assert {"duplicate_target", "not_selected_for_retest", "https_required"} <= reasons
+    assert sorted(reasons - set(REASONS)) == []

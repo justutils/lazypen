@@ -70,6 +70,7 @@ REASON_TEXT = {
     "check_cancelled": "controllo annullato",
     "not_executed": "controllo non eseguito",
     "not_comparable": "risultato non confrontabile",
+    "response_changed": "risposta diversa dalla precedente",
     "detected": "rilevato",
     "not_implemented": "controllo non ancora implementato",
     "incompatible_target": "tipo di bersaglio non compatibile",
