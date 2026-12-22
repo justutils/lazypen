@@ -286,7 +286,11 @@ def _retest_context(
     manifest: RunManifest, env: Path | None
 ) -> tuple[PlanningContext, Path | None]:
     """Contesto attuale: i permessi vengono sempre dal file ambiente di oggi."""
-    if not manifest.registered and env is None:
+    if not manifest.registered:
+        if env is not None:
+            raise ConfigurationError(
+                "L'esecuzione usa un bersaglio temporaneo: --env non è ammesso"
+            )
         try:
             target = Target.model_validate(manifest.environment["targets"][0])
         except (KeyError, IndexError, TypeError, ValidationError):

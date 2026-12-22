@@ -84,8 +84,8 @@ def build_plan(
     return Plan(environment_id=env.id, registered=context.registered, items=items)
 
 
-def _subject(target: Target, definition: TestDefinition | None) -> str:
-    # Stessa regola del motore: i controlli per origine hanno come soggetto l'origine.
+def subject_of(definition: TestDefinition | None, target: Target) -> str:
+    """Soggetto: origine per i controlli per origine su URL, altrimenti valore del bersaglio."""
     if definition is not None and definition.per == "origin" and target.kind == "url":
         return origin_of(target.value)
     return target.value
@@ -109,7 +109,7 @@ def restrict_plan(
         target = targets.get(item.target_id)
         if target is None:
             return None
-        return item.test_id, _subject(target, definitions.get(item.test_id))
+        return item.test_id, subject_of(definitions.get(item.test_id), target)
 
     matched = {p[0] for p in map(pair, plan.items) if p in wanted}
     changed = {check_id for check_id, _ in wanted} - matched

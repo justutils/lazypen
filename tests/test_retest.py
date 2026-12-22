@@ -297,6 +297,7 @@ def test_environment_target_changed(tmp_path):
         first = first_run(env)
         write_env(env, new.port)
         result = retest(first["manifest"]["run_id"])
+    assert result.exit_code == 0, result.output
     payload = json.loads(result.stdout)
     changes = states(payload)
     for fingerprint in problems(first, include_info=True):
@@ -363,6 +364,18 @@ def test_temporary_target():
         assert changes[fingerprint] == ("still_present", None)
 
 
+def test_temporary_target_rejects_env(tmp_path):
+    with Lab(broken_routes()) as lab:
+        ran = invoke("run", "--url", lab.url + "/", "--json")
+        assert ran.exit_code == 0, ran.output
+        sent = len(lab.requests)
+        env = write_env(tmp_path / "adhoc.yaml", lab.port, env_id="adhoc")
+        result = retest(json.loads(ran.stdout)["manifest"]["run_id"], "--env", env)
+        assert result.exit_code == 2, result.output
+        assert "temporaneo" in result.output
+        assert len(lab.requests) == sent
+
+
 def test_no_secret_on_disk_or_output(tmp_path, data_home):
     outputs = []
     with Lab(broken_routes()) as lab:
@@ -372,9 +385,10 @@ def test_no_secret_on_disk_or_output(tmp_path, data_home):
         run_id = RUN_ID.search(ran.stdout).group(0)
         outputs.append(invoke("show", run_id))
         outputs.append(invoke("show", run_id, "--json"))
-        again = invoke("retest", run_id)
+        outputs.append(invoke("retest", run_id))
+        again = retest(run_id)
         outputs.append(again)
-        outputs.append(retest(RUN_ID.findall(again.stdout)[0]))
+        outputs.append(retest(json.loads(again.stdout)["manifest"]["run_id"]))
     files = [p for p in data_home.rglob("*") if p.is_file()]
     assert len(files) >= 15
     for path in files:

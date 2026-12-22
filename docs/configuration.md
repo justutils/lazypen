@@ -128,9 +128,13 @@ Una risposta 5xx o 429, un timeout o un errore di rete rendono inconclusivo il c
 
 `retest ID` ripete solo i controlli, per bersaglio, che nell'esecuzione indicata avevano problemi aperti (compresi quelli riportati da esecuzioni precedenti); `--all` ripete tutti i controlli eseguiti. Le sole informazioni non bastano: se non ci sono problemi aperti il comando lo dice, suggerisce `--all`, esce con `0` e non crea alcuna esecuzione.
 
-- I permessi vengono sempre dal file ambiente attuale: quello registrato nell'esecuzione o quello indicato con `--env`, che deve avere lo stesso `id`. Un bersaglio non più nell'ambito o un'esclusione aggiunta valgono subito.
+- I permessi vengono sempre dal file ambiente attuale: quello registrato nell'esecuzione o quello indicato con `--env`, che deve avere lo stesso `id` (altrimenti uscita `2`). Un bersaglio non più nell'ambito o un'esclusione aggiunta valgono subito.
 - Se il file è stato spostato, `retest` esce con `1` e chiede di indicarlo con `--env`.
-- Per un bersaglio al volo (`--url`, `--source`, `--network`) si riusa il bersaglio salvato, senza file ambiente.
+- Profilo e inclusioni del file attuale non restringono un `retest`: valgono solo esclusioni, ambito ed effetti consentiti.
+- Se i bersagli di un controllo sono cambiati, il controllo viene ripetuto su tutti i suoi bersagli attuali.
+- Se ogni controllo da ripetere è uscito dal catalogo o è ora escluso, `retest` esce con `2` («Nessun controllo eseguibile») e l'esecuzione precedente conserva i suoi problemi.
+- Per un bersaglio al volo (`--url`, `--source`, `--network`) si riusa il bersaglio salvato, senza file ambiente; `--env` è rifiutato con `2`.
+- Con `--json` e nessun problema aperto, stdout resta vuoto e il messaggio va su stderr (uscita `0`).
 - Un'esecuzione ancora in corso non si può ricontrollare.
 
 Esito di ogni problema precedente: **ancora presente**; **non più rilevato**, solo se il controllo è stato completato, è confrontabile e ha verificato quella posizione (per header, cookie e CORS con lo stesso URL finale e codice di stato); **non verificabile**, con il motivo. Se il bersaglio nel file ambiente è cambiato, i problemi risultano non confrontabili. I problemi non verificabili restano aperti nella nuova esecuzione, con il riferimento a quella in cui erano stati rilevati, e un `retest` successivo li ripete. I problemi comparsi ora sono **nuovi** se la posizione era già stata verificata, altrimenti **non verificati in precedenza**.

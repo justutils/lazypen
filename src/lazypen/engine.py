@@ -15,10 +15,10 @@ from lazypen.checks import CHECKS, Check, CheckContext, PageCache
 from lazypen.compare import compare
 from lazypen.models import Plan, PlanItem, PlanningContext, Target, TestDefinition
 from lazypen.net import RequestFailure, Resolver, ScopedClient
+from lazypen.planner import subject_of
 from lazypen.policy import evaluate_effects, validate_target_scope
 from lazypen.results import CheckResult, RunManifest, RunResults
 from lazypen.store import RunStore, RunWriter
-from lazypen.urls import origin_of
 
 # Motivi di esclusione che non rendono il problema "escluso" nel confronto.
 _STILL_COMPARED = {"duplicate_origin", "not_selected_for_retest"}
@@ -49,12 +49,6 @@ class _Job:
     subject: str
 
 
-def _subject(target: Target, definition: TestDefinition | None) -> str:
-    if definition is not None and definition.per == "origin" and target.kind == "url":
-        return origin_of(target.value)
-    return target.value
-
-
 def _jobs(plan: Plan, context: PlanningContext, catalog: tuple[TestDefinition, ...]) -> list[_Job]:
     targets = {t.id: t for t in context.environment.targets}
     definitions = {d.id: d for d in catalog}
@@ -66,7 +60,7 @@ def _jobs(plan: Plan, context: PlanningContext, catalog: tuple[TestDefinition, .
         definition = definitions.get(item.test_id)
         if target is None or definition is None:
             raise ValueError("Piano non coerente con ambiente o catalogo")
-        jobs.append(_Job(item, target, definition, _subject(target, definition)))
+        jobs.append(_Job(item, target, definition, subject_of(definition, target)))
     return jobs
 
 
@@ -81,7 +75,7 @@ def _excluded(
         target = targets.get(item.target_id)
         if target is None:
             continue
-        pair = (item.test_id, _subject(target, definitions.get(item.test_id)))
+        pair = (item.test_id, subject_of(definitions.get(item.test_id), target))
         if item.status == "eligible":
             eligible.add(pair)
         elif item.reason not in _STILL_COMPARED:
