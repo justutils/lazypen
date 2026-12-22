@@ -2,24 +2,13 @@
 
 import ipaddress
 import re
-from dataclasses import dataclass
 
-from lazypen.net import Exchange, Response
-from lazypen.results import CheckResult, Finding, Gap, clean_text, fingerprint
+from lazypen.checks.common import Builder, Rule, gap_reason, is_html
+from lazypen.results import CheckResult, Gap, clean_text
 from lazypen.urls import parse_url
 
 CORS_ORIGIN = "https://lazypen.invalid"
 HSTS_MIN = 15552000
-HTML_TYPES = {"text/html", "application/xhtml+xml"}
-
-
-@dataclass(frozen=True)
-class Rule:
-    severity: str
-    title: str
-    explanation: str
-    recommendation: str
-    references: tuple[str, ...] = ()
 
 
 RULES: dict[str, Rule] = {
@@ -114,94 +103,6 @@ RULES: dict[str, Rule] = {
 }
 
 
-class _Builder:
-    def __init__(self, ctx, final: Response | None, rules: dict[str, Rule] | None = None):
-        self.ctx = ctx
-        self.final = final
-        self.rules = RULES if rules is None else rules
-        self.findings: list[Finding] = []
-        self.verified: list[str] = []
-        self.gaps: list[Gap] = []
-        self._seen: set[str] = set()
-
-    def add(
-        self,
-        rule: str,
-        location: str,
-        evidence: dict[str, str],
-        name: str = "",
-        *,
-        response: Response | None = None,
-        confidence: str = "confirmed",
-    ) -> None:
-        spec = self.rules[rule]
-        shown = response or self.final
-        check_id = self.ctx.definition.id
-        key = fingerprint(check_id, rule, self.ctx.subject, location)
-        if key in self._seen:
-            return
-        self._seen.add(key)
-        self.findings.append(
-            Finding(
-                fingerprint=key,
-                check_id=check_id,
-                revision=self.ctx.definition.revision,
-                rule=rule,
-                subject=self.ctx.subject,
-                location=location,
-                severity=spec.severity,
-                confidence=confidence,
-                title=spec.title.format(name=name),
-                explanation=spec.explanation.format(name=name),
-                recommendation=spec.recommendation,
-                evidence=evidence,
-                references=list(spec.references),
-                final_url=shown.url if shown else None,
-                status_code=shown.status if shown else None,
-            )
-        )
-
-    def verify(self, *locations: str) -> None:
-        self.verified.extend(locations)
-
-    def result(
-        self, status: str = "completed", reason: str | None = None, notes: list[str] | None = None
-    ) -> CheckResult:
-        outcome = "finding" if self.findings else "inconclusive" if self.gaps else "no_finding"
-        return CheckResult(
-            check_id=self.ctx.definition.id,
-            revision=self.ctx.definition.revision,
-            target_id=self.ctx.target_id,
-            subject=self.ctx.subject,
-            status=status,
-            reason=reason,
-            outcome=outcome,
-            findings=self.findings,
-            verified=self.verified,
-            gaps=self.gaps,
-            notes=notes or [],
-            final_url=self.final.url if self.final else None,
-            status_code=self.final.status if self.final else None,
-        )
-
-
-def _unhealthy(response: Response) -> bool:
-    return response.status >= 500 or response.status == 429
-
-
-def _gap_reason(exchange: Exchange) -> str | None:
-    if exchange.blocked_redirect is not None:
-        return "out_of_scope_redirect"
-    if _unhealthy(exchange.final):
-        return "unhealthy_response"
-    return None
-
-
-def _is_html(response: Response) -> bool:
-    types = response.values("content-type")
-    return bool(types) and types[0].split(";")[0].strip().lower() in HTML_TYPES
-
-
 def _max_age(value: str) -> int | None:
     for directive in value.split(";"):
         name, _, raw = directive.partition("=")
@@ -222,11 +123,11 @@ def _is_ip(host: str) -> bool:
 async def check_headers(ctx) -> CheckResult:
     exchange = await ctx.pages.get(ctx.client, ctx.subject)
     final = exchange.final
-    out = _Builder(ctx, final)
-    if reason := _gap_reason(exchange):
+    out = Builder(ctx, final, RULES)
+    if reason := gap_reason(exchange):
         out.gaps.append(Gap(location="*", reason=reason))
         return out.result()
-    html = _is_html(final)
+    html = is_html(final)
     scheme, host, _, _ = parse_url(final.url)
 
     if scheme == "https" and not _is_ip(host):
@@ -308,8 +209,8 @@ def _deleted(attributes: dict[str, str]) -> bool:
 
 async def check_cookies(ctx) -> CheckResult:
     exchange = await ctx.pages.get(ctx.client, ctx.subject)
-    out = _Builder(ctx, exchange.final)
-    reason = _gap_reason(exchange)
+    out = Builder(ctx, exchange.final, RULES)
+    reason = gap_reason(exchange)
     hops = exchange.hops[:-1] if reason == "unhealthy_response" else exchange.hops
     for hop in hops:
         https = parse_url(hop.url)[0] == "https"
@@ -340,8 +241,8 @@ async def check_cookies(ctx) -> CheckResult:
 async def check_cors(ctx) -> CheckResult:
     exchange = await ctx.client.fetch(ctx.subject, headers={"Origin": CORS_ORIGIN})
     final = exchange.final
-    out = _Builder(ctx, final)
-    if reason := _gap_reason(exchange):
+    out = Builder(ctx, final, RULES)
+    if reason := gap_reason(exchange):
         out.gaps.append(Gap(location="*", reason=reason))
         return out.result()
     allow = [v.strip() for v in final.values("access-control-allow-origin")]

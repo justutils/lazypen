@@ -5,11 +5,15 @@ import json
 import re
 import secrets
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from lazypen.checks.page import Rule, _Builder, _gap_reason, _is_html
+from lazypen.checks.common import Builder, Rule, gap_reason, is_html
 from lazypen.net import Exchange, RequestFailure, Response
 from lazypen.results import CheckResult, Gap
+
+if TYPE_CHECKING:
+    from lazypen.checks import CheckContext
 
 SMALL_BODY = 4096
 LARGE_BODY = 1_048_576
@@ -61,12 +65,12 @@ def _text(response: Response) -> str:
 
 
 def _is_env(response: Response) -> bool:
-    return not _is_html(response) and len(_ENV_LINE.findall(_text(response))) >= 2
+    return not is_html(response) and len(_ENV_LINE.findall(_text(response))) >= 2
 
 
 def _is_git(response: Response) -> bool:
     lines = _text(response).strip().splitlines()
-    return not _is_html(response) and bool(lines) and bool(_GIT_HEAD.fullmatch(lines[0].strip()))
+    return not is_html(response) and bool(lines) and bool(_GIT_HEAD.fullmatch(lines[0].strip()))
 
 
 def _panel(name: str) -> Callable[[Response], bool]:
@@ -127,7 +131,7 @@ async def _probe(ctx, path: str, max_body: int) -> Exchange | RequestFailure:
         return failure
 
 
-async def check_exposures(ctx) -> CheckResult:
+async def check_exposures(ctx: "CheckContext") -> CheckResult:
     paths = [(p, rule, size) for p, rule, size in INITIAL]
     known = {p.rstrip("/") or "/" for p, _, _ in paths}
     for extra in ctx.exposures.extra_paths:
@@ -141,18 +145,16 @@ async def check_exposures(ctx) -> CheckResult:
     canary_response: Response | None = None
     if (
         isinstance(canary, Exchange)
-        and _gap_reason(canary) is None
-        and _same_path(urlsplit(canary.final.url).path, canary_path)
+        and gap_reason(canary) is None
         and not _encoded(canary.final)
     ):
         canary_response = canary.final
     # Con la richiesta di confronto inconclusa i problemi sono solo probabili.
     confidence = "confirmed" if canary_response is not None else "probable"
-    generic = canary_response is not None and canary_response.status == 200
 
     outcomes = await asyncio.gather(*(_probe(ctx, p, size) for p, _, size in paths))
 
-    out = _Builder(ctx, None, RULES)
+    out = Builder(ctx, None, RULES)
     notes: list[str] = []
     budget = False
     for (path, rule, _), outcome in zip(paths, outcomes, strict=True):
@@ -169,21 +171,18 @@ async def check_exposures(ctx) -> CheckResult:
                 continue
             out.verify(location)
             continue
-        if reason := _gap_reason(outcome):
+        if reason := gap_reason(outcome):
             out.gaps.append(Gap(location=location, reason=reason))
             continue
         if final.status == 200 and _encoded(final):
             out.gaps.append(Gap(location=location, reason="encoded_response"))
             continue
         out.verify(location)
-        if final.status != 200 or not _same_path(urlsplit(final.url).path, path):
+        if final.status != 200:
             continue
         signature = SIGNATURES[rule]
-        if generic:
-            notes.append(f"{path}: l'applicazione risponde 200 anche a percorsi inesistenti")
-        if not signature(final):
-            continue
-        if canary_response is not None and signature(canary_response):
+        if not signature(final) or (canary_response is not None and signature(canary_response)):
+            notes.append(f"{path}: risposta 200 con contenuto non riconosciuto")
             continue
         out.add(rule, location, {"path": path}, response=final, confidence=confidence)
 

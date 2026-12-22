@@ -182,3 +182,41 @@ def test_unreachable():
     result = run(lab, port=port)
     assert result.status == "failed" and result.reason == "connection_error"
     assert result.findings == []
+
+
+def test_in_scope_redirect_to_swagger_page():
+    routes = {
+        "/api/swagger": Reply(302, [("Location", "/api/swagger/index.html")]),
+        "/api/swagger/index.html": SWAGGER,
+    }
+    with Lab(routes) as lab:
+        result = run(lab)
+    found = by_rule(result)
+    assert found["swagger_exposed"].location == "path:/api/swagger"
+    assert found["swagger_exposed"].final_url.endswith("/api/swagger/index.html")
+
+
+def test_redirect_to_login_not_exposed():
+    routes = {
+        "/horizon": Reply(302, [("Location", "/login")]),
+        "/login": Reply(200, [HTML], b"<html><title>Login</title></html>"),
+    }
+    with Lab(routes) as lab:
+        result = run(lab)
+    assert result.findings == [] and "path:/horizon" in result.verified
+
+
+def test_canary_redirected_to_login_is_conclusive():
+    login = Reply(200, [HTML], b"<html><title>Login</title></html>")
+    with Lab({"/.env": ENV, "/login": login}, default=Reply(302, [("Location", "/login")])) as lab:
+        result = run(lab)
+    assert by_rule(result)["env_exposed"].confidence == "confirmed"
+
+
+def test_unrecognised_200_gets_one_note():
+    with Lab({"/.env": Reply(200, [TEXT], b"just some text\n")}) as lab:
+        result = run(lab)
+    assert result.findings == []
+    assert [n for n in result.notes if n.startswith("/.env:")] == [
+        "/.env: risposta 200 con contenuto non riconosciuto"
+    ]
