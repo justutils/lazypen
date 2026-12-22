@@ -27,8 +27,10 @@ uv run lazypen run --url http://127.0.0.1:8000
 uv run lazypen show <ID> --json
 ```
 
-Codici di uscita: 0 concluso, 1 errore operativo, 2 configurazione o nulla da
-eseguire, 3 controllo fallito, saltato o inconclusivo, 130 annullato. Gli altri
+Codici di uscita di `run` (e, più avanti, `retest`): 0 concluso, 1 errore
+operativo, 2 configurazione o nulla da eseguire, 3 controllo fallito, saltato o
+inconclusivo, 130 annullato. `show` restituisce 0 se legge l'esecuzione e 1 se non
+può leggerla. Gli altri
 controlli del catalogo restano non ancora implementati.
 
 Installazione come comando utente: `uv tool install .`, poi

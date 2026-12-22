@@ -79,13 +79,22 @@ REASON_TEXT = {
     "temporary_target": "bersaglio temporaneo: effetto non consentito",
 }
 
-_MD_SPECIAL = re.compile(r"([\\|<>\[\]()`*_#&!~])")
+_LABEL_WIDTH = max(len(v) for v in _SEVERITY_LABEL.values()) + 1
+_MD_SPECIAL = re.compile(r"([\\|<>\[\]()`*_#&!~@])")
 
 
 def _reason(code: str | None) -> str:
     if code is None:
         return "motivo non indicato"
     return REASON_TEXT.get(code) or f"motivo: {clean_text(code, 80)}"
+
+
+def _gap_summary(check: CheckResult) -> str:
+    """Motivo e numero di posizioni, es. «tempo scaduto su 2 percorsi»."""
+    reasons = list(dict.fromkeys(g.reason for g in check.gaps))
+    text = " / ".join(_reason(r) for r in reasons[:2]) + (" / …" if len(reasons) > 2 else "")
+    count = len(check.gaps)
+    return f"{text} su {_plural(count, 'percorso', 'percorsi')}"
 
 
 def _md(text: str, limit: int = _LIMIT) -> str:
@@ -167,6 +176,8 @@ def _check_md(check: CheckResult) -> list[str]:
     head = f"- {_md(check.check_id)} su {_md(check.subject)}: {_STATUS_LABEL[check.status]}"
     if check.reason:
         head += f" — {_md(_reason(check.reason))}"
+    if not check.reason and check.gaps:
+        head += f" — {_md(_gap_summary(check))}"
     lines = [head]
     for gap in check.gaps:
         where = "intero controllo" if gap.location == "*" else gap.location
@@ -271,10 +282,7 @@ def _check_line(check: CheckResult, label: str) -> str:
     if check.reason:
         parts.append(_reason(check.reason))
     elif check.gaps:
-        parts.append(
-            _reason(check.gaps[0].reason)
-            + (f" (+{len(check.gaps) - 1})" if len(check.gaps) > 1 else "")
-        )
+        parts.append(_gap_summary(check))
     return f"{_term(label):<28} {status:<13} {_term('; '.join(parts))}".rstrip()
 
 
@@ -293,7 +301,7 @@ def render_terminal(manifest: RunManifest, results: RunResults, path: Path) -> s
         lines.append("")
         for finding in shown:
             lines.append(
-                f"{_SEVERITY_LABEL[finding.severity]:<8}{_term(finding.title)}  "
+                f"{_SEVERITY_LABEL[finding.severity]:<{_LABEL_WIDTH}}{_term(finding.title)}  "
                 f"{_term(finding.final_url or finding.location)}"
             )
     if results.changes:

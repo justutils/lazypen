@@ -132,3 +132,13 @@ def test_catalog_status():
         assert rows[test_id] == "Disponibile"
     for test_id in ("tls.configuration", "network.services", "source.stack"):
         assert rows[test_id] == "Non ancora implementato"
+
+
+def test_value_error_during_execution_is_operational(lab, monkeypatch):
+    async def boom(*args, **kwargs):
+        raise ValueError("sentinel-secret-detail")
+
+    monkeypatch.setattr("lazypen.cli.execute", boom)
+    result = run_lab(lab)
+    assert result.exit_code == 1
+    assert "sentinel-secret-detail" not in result.output

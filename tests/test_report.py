@@ -105,6 +105,7 @@ def test_summary_sections():
         "## Note",
         "## Certificati non verificati",
     ]
+    assert "tempo scaduto" in text
     positions = [text.index(item) for item in order]
     assert positions == sorted(positions)
 
@@ -116,7 +117,7 @@ def test_summary_omits_comparison_without_parent():
 
 
 def test_hostile_text():
-    hostile = "a|<script>[x](http://evil)\x1b[2J\n# titolo `x` *e* _f_ www.evil.test"
+    hostile = "a|<script>[x](http://evil) user@evil.test\x1b[2J\n# titolo `x` *e* _f_ www.evil.test"
     bad = finding(hostile, "high", f"cookie:{hostile}", evidence={hostile: hostile})
     run = results(
         check(outcome="finding", findings=[bad], notes=[hostile]),
@@ -127,6 +128,8 @@ def test_hostile_text():
     for raw in ("<script>", "](http", "[x]", "`x`", "|<", "www.evil"):
         assert raw not in md
     assert "a\\|\\<script\\>\\[x\\]\\(http:\\/\\/evil\\)" in md
+    assert "user@evil" not in md
+    assert "user\\@evil" in md
     assert "\n# titolo" not in md
     terminal = render_terminal(manifest(), run, Path("/tmp/run\x1b[2J"))
     assert "\x1b" not in terminal
@@ -164,8 +167,30 @@ def test_terminal_format():
         ("completed", [check(status="skipped", outcome="inconclusive", reason="x")], 3),
         ("cancelled", [check()], 130),
         ("cancelled", [check(status="failed", outcome="inconclusive")], 130),
+        ("completed", [check(status="cancelled", outcome="inconclusive")], 3),
         ("interrupted", [check()], 3),
     ],
 )
 def test_exit_code(status, checks, expected):
     assert exit_code(manifest(status), results(*checks)) == expected
+
+
+def test_unknown_severity_label_is_separated_from_title():
+    run = results(check(outcome="finding", findings=[finding("Titolo", "unknown")]))
+    line = next(
+        x for x in render_terminal(manifest(), run, Path("/r")).splitlines() if "Titolo" in x
+    )
+    assert line.startswith("SCONOSCIUTO Titolo")
+
+
+def test_gap_summary_counts_locations():
+    one = check(outcome="inconclusive", gaps=[Gap(location="/a", reason="timeout")])
+    two = check(
+        "http.cors",
+        outcome="inconclusive",
+        gaps=[Gap(location="/a", reason="timeout"), Gap(location="/b", reason="timeout")],
+    )
+    terminal = render_terminal(manifest(), results(one, two), Path("/r"))
+    assert "tempo scaduto su 1 percorso" in terminal
+    assert "tempo scaduto su 2 percorsi" in terminal
+    assert "tempo scaduto su 2 percorsi" in render_summary(manifest(), results(one, two))

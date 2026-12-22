@@ -148,8 +148,11 @@ def _plan_for(
 
 
 @contextmanager
-def _operational_errors():
-    """Traduce le eccezioni attese in messaggi sicuri e codici di uscita."""
+def _operational_errors(configuration: bool = True):
+    """Traduce le eccezioni attese in messaggi sicuri e codici di uscita.
+
+    Con `configuration=False` ValueError e ValidationError sono errori operativi (1).
+    """
     try:
         yield
     except EnvironmentReadError:
@@ -165,8 +168,11 @@ def _operational_errors():
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
     except (ValidationError, ValueError):
-        typer.echo("Configurazione o bersaglio non valido; verifica i parametri.", err=True)
-        raise typer.Exit(2) from None
+        if configuration:
+            typer.echo("Configurazione o bersaglio non valido; verifica i parametri.", err=True)
+            raise typer.Exit(2) from None
+        typer.echo("Errore operativo durante l'esecuzione o la lettura del report.", err=True)
+        raise typer.Exit(1) from None
     except OSError:
         typer.echo(
             "Impossibile leggere o scrivere il file richiesto; verifica percorso e permessi.",
@@ -230,6 +236,7 @@ def run(
     with _operational_errors():
         context, env_path = _context_from_options(env, url, source, network)
         plan_result = _plan_for(context, tests, groups)
+    with _operational_errors(configuration=False):
         store = RunStore()
         store.recover(render_summary)
         outcome = asyncio.run(execute(
@@ -248,7 +255,7 @@ def show(
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ):
     """Mostra un'esecuzione salvata."""
-    with _operational_errors():
+    with _operational_errors(configuration=False):
         store = RunStore()
         store.recover(render_summary)
         manifest, results = store.load(run_id)
