@@ -56,6 +56,10 @@ class _SafeErrorsGroup(TyperGroup):
             return super().invoke(ctx)
         except _USAGE_ERRORS as exc:
             raise _safe_usage_error(exc, ctx) from None
+        except KeyboardInterrupt:
+            # Gestito qui: altrimenti il codice di uscita dipende dalla versione di Typer.
+            typer.echo("Interrotto dall'utente.", err=True)
+            raise typer.Exit(130) from None
 
 
 app = typer.Typer(

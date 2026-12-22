@@ -171,3 +171,25 @@ def test_parser_errors_use_safe_message_once(args):
     assert "abc" not in result.output
     assert "Traceback" not in result.output
     assert not isinstance(result.exception, TypeError)
+
+
+@pytest.mark.parametrize(
+    ("args", "target"),
+    [
+        (["run", "--url", "http://127.0.0.1:1/"], "_plan_for"),
+        (["show", "20261218T101502Z-0000"], "RunStore"),
+        (["retest", "20261218T101502Z-0000"], "RunStore"),
+    ],
+)
+def test_ctrl_c_exits_130(args, target, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(f"lazypen.cli.{target}", interrupt)
+    result = runner.invoke(app, args)
+    assert result.exit_code == 130, result.output
+    assert "Interrotto" in result.stderr
+    assert result.stdout == ""
+    assert "Traceback" not in result.output
