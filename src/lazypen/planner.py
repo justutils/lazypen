@@ -3,7 +3,14 @@
 from urllib.parse import urlsplit
 
 from lazypen.config import ConfigurationError
-from lazypen.models import Plan, PlanItem, PlanningContext, TestDefinition, TestSelection
+from lazypen.models import (
+    Plan,
+    PlanItem,
+    PlanningContext,
+    Target,
+    TestDefinition,
+    TestSelection,
+)
 from lazypen.policy import evaluate_effects, validate_target_scope
 from lazypen.urls import origin_of
 
@@ -75,3 +82,42 @@ def build_plan(
                 status=status, reason=reason, effects=test.effects, warnings=warnings,
             ))
     return Plan(environment_id=env.id, registered=context.registered, items=items)
+
+
+def _subject(target: Target, definition: TestDefinition | None) -> str:
+    # Stessa regola del motore: i controlli per origine hanno come soggetto l'origine.
+    if definition is not None and definition.per == "origin" and target.kind == "url":
+        return origin_of(target.value)
+    return target.value
+
+
+def restrict_plan(
+    plan: Plan,
+    wanted: set[tuple[str, str]],
+    context: PlanningContext,
+    catalog: tuple[TestDefinition, ...],
+) -> Plan:
+    """Lascia idonee solo le coppie (controllo, soggetto) da ripetere.
+
+    Se nessun elemento del piano corrisponde alle coppie di un controllo, il bersaglio
+    è cambiato: quel controllo resta idoneo, così il confronto lo dichiara non confrontabile.
+    """
+    targets = {t.id: t for t in context.environment.targets}
+    definitions = {d.id: d for d in catalog}
+
+    def pair(item: PlanItem) -> tuple[str, str] | None:
+        target = targets.get(item.target_id)
+        if target is None:
+            return None
+        return item.test_id, _subject(target, definitions.get(item.test_id))
+
+    matched = {p[0] for p in map(pair, plan.items) if p in wanted}
+    changed = {check_id for check_id, _ in wanted} - matched
+    items = []
+    for item in plan.items:
+        if item.status == "eligible" and pair(item) not in wanted and item.test_id not in changed:
+            item = item.model_copy(
+                update={"status": "excluded", "reason": "not_selected_for_retest"}
+            )
+        items.append(item)
+    return plan.model_copy(update={"items": items})

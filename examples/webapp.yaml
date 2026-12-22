@@ -1,0 +1,27 @@
+# Applicazione web locale con due bersagli sulla stessa origine.
+# I controlli per origine (file e pannelli esposti) vengono eseguiti una sola volta.
+schema_version: "1.0"
+id: webapp
+name: Applicazione web locale
+targets:
+  - id: web
+    kind: url
+    value: http://127.0.0.1:8000/
+  - id: api
+    kind: url
+    value: http://127.0.0.1:8000/api
+scope:
+  allowed_hosts: [127.0.0.1]
+  allowed_ports: [8000]
+tests:
+  profile: application
+destructive_enabled: false
+limits:
+  concurrency: 2
+  requests_per_second: 2
+  timeout_seconds: 10
+  max_requests: 50
+exposures:
+  extra_paths:
+    - path: /app/telescope
+      kind: telescope

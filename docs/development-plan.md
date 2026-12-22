@@ -1,9 +1,11 @@
 # Piano di sviluppo
 
-Stato aggiornato: design approvato e fase 1 implementata con 105 test locali passati.
-Installazione standard/lockfile e Ruff restano da verificare per indisponibilità
-di PyPI. Dettagli e limiti in [phase-1-delivery.md](phase-1-delivery.md).
-Le fasi successive non sono ancora implementate.
+Stato aggiornato: design approvato, fase 1 implementata (dettagli e limiti in
+[phase-1-delivery.md](phase-1-delivery.md)) e consegna 1 della fase 2 implementata
+e verificata con test locali su loopback: `run`, `show` e `retest` con i quattro
+controlli HTTP, report su file e confronto fra esecuzioni. La prova su Naxos locale
+va avviata dall'utente con un proprio file ambiente. La consegna 2 della fase 2 e
+le fasi successive non sono ancora implementate.
 
 ## Metodo
 
@@ -28,6 +30,11 @@ Completata quando: un ambiente valido genera un piano leggibile e JSON; configur
 - Primi controlli HTTP e TLS con timeout, budget di richieste, annullamento e gestione redirect nell'ambito.
 - Manifest, risultati JSON, riepilogo Markdown, evidenze oscurate e indice SQLite.
 - Storico per giorno/test/bersaglio, riesecuzione e confronto.
+
+Divisa in due consegne ([spec](superpowers/specs/2026-12-18-phase-2-cli-flow-design.md)):
+
+- **Consegna 1 — implementata.** Motore, controlli `http.headers`, `http.cookies`, `http.cors` e `http.exposures`, file dell'esecuzione, report Markdown e terminale, `run`, `show`, `retest`. Prova su Naxos locale da avviare a cura dell'utente.
+- **Consegna 2 — da fare.** TLS di base, dipendenze, rilevamento dello stack, indice SQLite, `history` e `compare`.
 
 Completata quando: su un servizio locale controllato il tool rileva una configurazione errata, scrive risultati persistenti, poi dopo la correzione produce una nuova esecuzione confrontabile. Timeout, errore e verifica saltata non risultano come controlli superati. Le fixture verificano anche l'assenza di credenziali nei file esportati.
 

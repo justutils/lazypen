@@ -42,6 +42,7 @@ class Lab:
         routes: dict[str, Reply | Callable[[Request], Reply]],
         default: Reply = Reply(404),
         tls: ssl.SSLContext | None = None,
+        port: int = 0,
     ):
         self.routes = routes
         self.default = default
@@ -57,7 +58,7 @@ class Lab:
             def handle(self):
                 lab._handle(self.request)
 
-        self._server = _Server(("127.0.0.1", 0), Handler)
+        self._server = _Server(("127.0.0.1", port), Handler)
         self.port: int = self._server.server_address[1]
         scheme = "https" if tls else "http"
         self.url = f"{scheme}://127.0.0.1:{self.port}"

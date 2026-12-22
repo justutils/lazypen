@@ -14,10 +14,11 @@ from pydantic import ValidationError
 from typer.core import TyperGroup
 
 from lazypen.catalog import get_catalog
+from lazypen.compare import open_problems
 from lazypen.config import ConfigurationError, EnvironmentReadError, load_environment
 from lazypen.engine import NothingToRun, execute
-from lazypen.models import Environment, PlanningContext, Scope, Target, TestSelection
-from lazypen.planner import build_plan
+from lazypen.models import Environment, Plan, PlanningContext, Scope, Target, TestSelection
+from lazypen.planner import build_plan, restrict_plan
 from lazypen.render import render_plan
 from lazypen.report import exit_code, render_summary, render_terminal
 from lazypen.results import RunManifest, RunResults
@@ -70,7 +71,9 @@ app = typer.Typer(
 def main(ctx: typer.Context):
     if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
-        typer.echo("La TUI sarà disponibile nella fase 4; usa plan, run e show dalla CLI.")
+        typer.echo(
+            "La TUI sarà disponibile nella fase 4; usa plan, run, show e retest dalla CLI."
+        )
 
 
 @app.command()
@@ -222,6 +225,26 @@ def _progress(message: str) -> None:
     typer.echo(message, err=True)
 
 
+def _execute(
+    context: PlanningContext,
+    plan_result: Plan,
+    store: RunStore,
+    env_path: Path | None,
+    json_output: bool,
+    previous: RunResults | None = None,
+) -> None:
+    with _operational_errors(configuration=False):
+        outcome = asyncio.run(execute(
+            context, plan_result, get_catalog(), store,
+            environment_path=env_path, previous=previous,
+            progress=_progress, summarize=render_summary,
+        ))
+        _emit(outcome.manifest, outcome.results, outcome.path, json_output)
+        code = exit_code(outcome.manifest, outcome.results)
+    if code:
+        raise typer.Exit(code)
+
+
 @app.command()
 def run(
     env: Annotated[Path | None, typer.Option("--env", help="File ambiente YAML")] = None,
@@ -239,14 +262,7 @@ def run(
     with _operational_errors(configuration=False):
         store = RunStore()
         store.recover(render_summary)
-        outcome = asyncio.run(execute(
-            context, plan_result, get_catalog(), store,
-            environment_path=env_path, progress=_progress, summarize=render_summary,
-        ))
-        _emit(outcome.manifest, outcome.results, outcome.path, json_output)
-        code = exit_code(outcome.manifest, outcome.results)
-    if code:
-        raise typer.Exit(code)
+    _execute(context, plan_result, store, env_path, json_output)
 
 
 @app.command()
@@ -260,3 +276,95 @@ def show(
         store.recover(render_summary)
         manifest, results = store.load(run_id)
         _emit(manifest, results, store.path_of(run_id), json_output)
+
+
+class _MissingEnvironment(Exception):
+    """Il file ambiente registrato nell'esecuzione non è più leggibile."""
+
+
+def _retest_context(
+    manifest: RunManifest, env: Path | None
+) -> tuple[PlanningContext, Path | None]:
+    """Contesto attuale: i permessi vengono sempre dal file ambiente di oggi."""
+    if not manifest.registered and env is None:
+        try:
+            target = Target.model_validate(manifest.environment["targets"][0])
+        except (KeyError, IndexError, TypeError, ValidationError):
+            raise StoreError("Ambiente dell'esecuzione non valido") from None
+        return _temporary_context(target.kind, target.value), None
+    path = env
+    if path is None:
+        if manifest.environment_path is None:
+            raise _MissingEnvironment
+        path = Path(manifest.environment_path)
+    try:
+        environment = load_environment(path)
+    except EnvironmentReadError:
+        if env is None:
+            raise _MissingEnvironment from None
+        raise
+    if environment.id != manifest.environment.get("id"):
+        raise ConfigurationError(
+            "Il file ambiente descrive un altro ambiente: indica quello dell'esecuzione"
+        )
+    return PlanningContext(environment=environment, registered=True), path.resolve()
+
+
+@app.command()
+def retest(
+    run_id: Annotated[str, typer.Argument(metavar="ID", help="Esecuzione da ricontrollare")],
+    env: Annotated[
+        Path | None, typer.Option("--env", help="File ambiente, se spostato o rinominato")
+    ] = None,
+    all_checks: Annotated[
+        bool, typer.Option("--all", help="Ripete tutti i controlli eseguiti")
+    ] = False,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+):
+    """Ripete i controlli con problemi aperti e confronta con l'esecuzione indicata."""
+    with _operational_errors(configuration=False):
+        store = RunStore()
+        store.recover(render_summary)
+        manifest, previous = store.load(run_id)
+    if manifest.status in ("queued", "running"):
+        typer.echo("Esecuzione ancora in corso: attendi che finisca.", err=True)
+        raise typer.Exit(1)
+
+    if all_checks:
+        wanted = {(c.check_id, c.subject) for c in previous.checks}
+    else:
+        # Le sole informazioni non giustificano una nuova esecuzione.
+        wanted = {
+            (p.finding.check_id, p.finding.subject)
+            for p in open_problems(previous)
+            if p.finding.severity != "info"
+        }
+        if not wanted:
+            typer.echo(
+                "Nessun problema aperto da ricontrollare; "
+                "usa --all per ripetere tutti i controlli.",
+                err=json_output,
+            )
+            return
+
+    with _operational_errors():
+        try:
+            context, env_path = _retest_context(manifest, env)
+        except _MissingEnvironment:
+            typer.echo(
+                "Il file ambiente dell'esecuzione non è leggibile: "
+                "indica la sua posizione attuale con --env.",
+                err=True,
+            )
+            raise typer.Exit(1) from None
+        catalog = get_catalog()
+        known = {d.id for d in catalog}
+        # Gli ID non più nel catalogo si ignorano: i loro problemi restano riportati.
+        selection = context.environment.tests
+        # Anche i controlli scelti con --test nell'esecuzione originale; le esclusioni valgono.
+        included = ({check_id for check_id, _ in wanted} & known) | set(selection.include_tests)
+        selection = selection.model_copy(update={"include_tests": sorted(included)})
+        plan_result = restrict_plan(
+            build_plan(context, catalog, selection), wanted, context, catalog
+        )
+    _execute(context, plan_result, store, env_path, json_output, previous)
