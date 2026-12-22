@@ -93,6 +93,8 @@ def _gap_summary(check: CheckResult) -> str:
     """Motivo e numero di posizioni, es. «tempo scaduto su 2 percorsi»."""
     reasons = list(dict.fromkeys(g.reason for g in check.gaps))
     text = " / ".join(_reason(r) for r in reasons[:2]) + (" / …" if len(reasons) > 2 else "")
+    if any(g.location == "*" for g in check.gaps):
+        return f"{text} sull'intero controllo"
     count = len(check.gaps)
     return f"{text} su {_plural(count, 'percorso', 'percorsi')}"
 
@@ -307,7 +309,10 @@ def render_terminal(manifest: RunManifest, results: RunResults, path: Path) -> s
     if results.changes:
         lines.append("")
         for change in results.changes:
-            lines.append(f"{_STATE_LABEL[change.state]}: {_term(change.title)}")
+            line = f"{_STATE_LABEL[change.state]}: {_term(change.title)}"
+            if change.reason:
+                line += f" — {_term(_reason(change.reason))}"
+            lines.append(line)
     if results.carried:
         lines.append("")
         lines.append(f"Problemi ancora aperti: {len(results.carried)}")

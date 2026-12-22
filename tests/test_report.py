@@ -194,3 +194,27 @@ def test_gap_summary_counts_locations():
     assert "tempo scaduto su 1 percorso" in terminal
     assert "tempo scaduto su 2 percorsi" in terminal
     assert "tempo scaduto su 2 percorsi" in render_summary(manifest(), results(one, two))
+
+
+def test_terminal_change_shows_reason():
+    change = ProblemChange(
+        state="unverifiable",
+        fingerprint="f",
+        title="CSP assente",
+        severity="medium",
+        subject="s",
+        location="header:csp",
+        reason="timeout",
+    )
+    run = results(check(), changes=[change])
+    terminal = render_terminal(manifest(parent_run_id="20261217T101502Z-aaaa"), run, Path("/r"))
+    assert "non verificabile: CSP assente — tempo scaduto" in terminal
+
+
+def test_gap_on_whole_check():
+    whole = check(outcome="inconclusive", gaps=[Gap(location="*", reason="timeout")])
+    terminal = render_terminal(manifest(), results(whole), Path("/r"))
+    assert "tempo scaduto sull'intero controllo" in terminal
+    assert "percorso" not in terminal
+    summary = render_summary(manifest(), results(whole))
+    assert "tempo scaduto sull'intero controllo" in summary
