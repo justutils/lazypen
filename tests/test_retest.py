@@ -297,6 +297,22 @@ def test_all_includes_carried_problems(tmp_path):
             assert changes[fingerprint] == ("still_present", None)
 
 
+def test_cosmetic_url_edit_keeps_problems_comparable(tmp_path):
+    with Lab(broken_routes()) as lab:
+        env = write_env(tmp_path / "env.yaml", lab.port)
+        first = first_run(env)
+        data = yaml.safe_load(env.read_text())
+        data["targets"][0]["value"] = f"HTTP://127.0.0.1:{lab.port}"
+        env.write_text(yaml.safe_dump(data))
+        lab.routes = {**broken_routes(), "/.env": Reply(404)}
+        result = retest(first["manifest"]["run_id"])
+    assert result.exit_code == 0, result.output
+    changes = states(json.loads(result.stdout))
+    for fingerprint, finding in problems(first).items():
+        expected = "not_detected" if finding["location"] == "path:/.env" else "still_present"
+        assert changes[fingerprint] == (expected, None)
+
+
 def test_environment_file_missing(tmp_path):
     with Lab(broken_routes()) as lab:
         env = write_env(tmp_path / "env.yaml", lab.port)

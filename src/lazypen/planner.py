@@ -12,7 +12,7 @@ from lazypen.models import (
     TestSelection,
 )
 from lazypen.policy import evaluate_effects, validate_target_scope
-from lazypen.urls import origin_of
+from lazypen.urls import canonical_url, origin_of
 
 _PROFILES = {
     "application": {"http", "tls", "source"},
@@ -85,9 +85,11 @@ def build_plan(
 
 
 def subject_of(definition: TestDefinition | None, target: Target) -> str:
-    """Soggetto: origine per i controlli per origine su URL, altrimenti valore del bersaglio."""
-    if definition is not None and definition.per == "origin" and target.kind == "url":
-        return origin_of(target.value)
+    """Soggetto: per gli URL l'origine (controlli per origine) o l'URL canonico."""
+    if target.kind == "url":
+        if definition is not None and definition.per == "origin":
+            return origin_of(target.value)
+        return canonical_url(target.value)
     return target.value
 
 

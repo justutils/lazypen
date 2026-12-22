@@ -2,8 +2,8 @@ import pytest
 
 from lazypen.catalog import get_catalog
 from lazypen.config import ConfigurationError
-from lazypen.models import Environment, PlanningContext, TestDefinition, TestSelection
-from lazypen.planner import build_plan
+from lazypen.models import Environment, PlanningContext, Target, TestDefinition, TestSelection
+from lazypen.planner import build_plan, subject_of
 
 
 def context(**patch):
@@ -129,3 +129,11 @@ def test_per_target_keeps_all():
 
 def test_environment_defaults_exposures():
     assert context().environment.exposures.extra_paths == []
+
+
+@pytest.mark.parametrize("value", ["https://x.test", "https://x.test/", "https://X.test:443/"])
+def test_subject_is_canonical_url(value):
+    definitions = {d.id: d for d in get_catalog()}
+    target = Target(id="web", kind="url", value=value)
+    assert subject_of(definitions["http.headers"], target) == "https://x.test/"
+    assert subject_of(definitions["http.exposures"], target) == "https://x.test"
