@@ -15,8 +15,9 @@ from pydantic import ValidationError
 from lazypen.models import Model, Plan
 from lazypen.results import RunManifest, RunResults
 
-RUN_ID = re.compile(r"^\d{8}T\d{6}Z-[0-9a-f]{4}$")
+RUN_ID = re.compile(r"^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{4}$")
 _ACTIVE = ("queued", "running")
+_WRITE_FAILED = "Impossibile scrivere i file dell'esecuzione"
 
 
 class StoreError(Exception):
@@ -41,7 +42,7 @@ def _atomic_write(path: Path, data: str) -> None:
         os.replace(tmp, path)
     except OSError:
         _remove(tmp)
-        raise StoreError("Impossibile scrivere i file dell'esecuzione") from None
+        raise StoreError(_WRITE_FAILED) from None
     except BaseException:
         _remove(tmp)
         raise
@@ -102,8 +103,10 @@ class RunWriter:
     def save_summary(self, markdown: str) -> None:
         self._save("summary.md", markdown)
 
-    def event(self, kind: str, **fields: str | int) -> None:
+    def event(self, kind: str, /, **fields: str | int) -> None:
         self._check_open()
+        if "kind" in fields or "ts" in fields:
+            raise ValueError("Campi riservati: kind, ts")
         record = {"ts": datetime.now(UTC).isoformat(), "kind": kind, **fields}
         line = json.dumps(record, ensure_ascii=False) + "\n"
         try:
@@ -114,7 +117,7 @@ class RunWriter:
             finally:
                 os.close(fd)
         except OSError:
-            raise StoreError("Impossibile scrivere i file dell'esecuzione") from None
+            raise StoreError(_WRITE_FAILED) from None
 
     def close(self) -> None:
         if self._lock_fd is not None:
@@ -171,8 +174,12 @@ class RunStore:
         results_path = path / "results.json"
         if results_path.exists():
             results = _read(results_path, RunResults)
-        else:
+        elif manifest.status in _ACTIVE:
             results = RunResults(run_id=manifest.run_id)
+        else:
+            raise StoreError("Risultati dell'esecuzione mancanti o danneggiati")
+        if manifest.run_id != run_id or results.run_id != run_id:
+            raise StoreError("Esecuzione incoerente: identificativo diverso da quello richiesto")
         return manifest, results
 
     def recover(
@@ -195,9 +202,12 @@ class RunStore:
                 manifest = manifest.model_copy(
                     update={"status": "interrupted", "ended_at": datetime.now(UTC)}
                 )
+                summary = summarize(manifest, results) if summarize is not None else None
+                if summary is not None:
+                    _atomic_write(path / "summary.md", summary)
+                if not (path / "results.json").exists():
+                    _atomic_write(path / "results.json", _dump(results))
                 _atomic_write(path / "manifest.json", _dump(manifest))
-                if summarize is not None:
-                    _atomic_write(path / "summary.md", summarize(manifest, results))
                 recovered.append(path.name)
             except StoreError:
                 continue

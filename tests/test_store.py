@@ -195,3 +195,84 @@ def test_xdg(tmp_path, monkeypatch):
     assert default_root() == Path.home() / ".local" / "share" / "lazypen"
     monkeypatch.delenv("XDG_DATA_HOME")
     assert default_root() == Path.home() / ".local" / "share" / "lazypen"
+
+
+def _finished(store: RunStore, status: str = "completed", results: bool = False) -> str:
+    writer = store.create()
+    writer.save_manifest(manifest(writer.run_id, status))
+    if results:
+        writer.save_results(RunResults(run_id=writer.run_id))
+    writer.close()
+    return writer.run_id
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "cancelled", "interrupted"])
+def test_missing_results_is_error_when_finished(tmp_path, status):
+    store = RunStore(tmp_path)
+    with pytest.raises(StoreError, match="mancanti"):
+        store.load(_finished(store, status))
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_missing_results_allowed_when_active(tmp_path, status):
+    store = RunStore(tmp_path)
+    run_id = _finished(store, status)
+    assert store.load(run_id)[1] == RunResults(run_id=run_id)
+
+
+def test_recover_summarize_failure_leaves_run_running(tmp_path):
+    store = RunStore(tmp_path)
+    run_id = _make_running(store)
+
+    def boom(*_):
+        raise RuntimeError("x")
+
+    with pytest.raises(RuntimeError):
+        store.recover(boom)
+    assert store.load(run_id)[0].status == "running"
+    assert store.recover() == [run_id]
+
+
+def test_run_id_ascii_digits_only(tmp_path):
+    with pytest.raises(StoreError):
+        RunStore(tmp_path).path_of("٢٠٢٦٠١٠١T000000Z-abcd")
+
+
+def test_mismatched_run_id(tmp_path):
+    store = RunStore(tmp_path)
+    run_id = _finished(store, "completed", results=True)
+    path = store.path_of(run_id)
+    for name in ("manifest.json", "results.json"):
+        original = (path / name).read_text()
+        (path / name).write_text(original.replace(run_id, "20260101T000000Z-ffff"))
+        with pytest.raises(StoreError, match="incoerente"):
+            store.load(run_id)
+        (path / name).write_text(original)
+    assert store.load(run_id)
+
+
+def test_event_reserved_fields(tmp_path):
+    writer = RunStore(tmp_path).create()
+    with pytest.raises(ValueError):
+        writer.event("a", **{"kind": "b"})
+    with pytest.raises(ValueError):
+        writer.event("a", ts=1)
+    writer.close()
+
+
+def test_open_writer_blocks_recover(tmp_path):
+    store = RunStore(tmp_path)
+    writer = store.create()
+    writer.save_manifest(manifest(writer.run_id))
+    assert store.recover() == []
+    writer.close()
+    assert store.recover() == [writer.run_id]
+
+
+def test_corrupt_manifest(tmp_path):
+    store = RunStore(tmp_path)
+    run_id = _finished(store, "running")
+    (store.path_of(run_id) / "manifest.json").write_text("{not json SEGRETO")
+    with pytest.raises(StoreError) as exc:
+        store.load(run_id)
+    assert "SEGRETO" not in str(exc.value)
