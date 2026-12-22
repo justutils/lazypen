@@ -115,16 +115,27 @@ RULES: dict[str, Rule] = {
 
 
 class _Builder:
-    def __init__(self, ctx, final: Response):
+    def __init__(self, ctx, final: Response | None, rules: dict[str, Rule] | None = None):
         self.ctx = ctx
         self.final = final
+        self.rules = RULES if rules is None else rules
         self.findings: list[Finding] = []
         self.verified: list[str] = []
         self.gaps: list[Gap] = []
         self._seen: set[str] = set()
 
-    def add(self, rule: str, location: str, evidence: dict[str, str], name: str = "") -> None:
-        spec = RULES[rule]
+    def add(
+        self,
+        rule: str,
+        location: str,
+        evidence: dict[str, str],
+        name: str = "",
+        *,
+        response: Response | None = None,
+        confidence: str = "confirmed",
+    ) -> None:
+        spec = self.rules[rule]
+        shown = response or self.final
         check_id = self.ctx.definition.id
         key = fingerprint(check_id, rule, self.ctx.subject, location)
         if key in self._seen:
@@ -139,34 +150,38 @@ class _Builder:
                 subject=self.ctx.subject,
                 location=location,
                 severity=spec.severity,
-                confidence="confirmed",
+                confidence=confidence,
                 title=spec.title.format(name=name),
                 explanation=spec.explanation.format(name=name),
                 recommendation=spec.recommendation,
                 evidence=evidence,
                 references=list(spec.references),
-                final_url=self.final.url,
-                status_code=self.final.status,
+                final_url=shown.url if shown else None,
+                status_code=shown.status if shown else None,
             )
         )
 
     def verify(self, *locations: str) -> None:
         self.verified.extend(locations)
 
-    def result(self) -> CheckResult:
+    def result(
+        self, status: str = "completed", reason: str | None = None, notes: list[str] | None = None
+    ) -> CheckResult:
         outcome = "finding" if self.findings else "inconclusive" if self.gaps else "no_finding"
         return CheckResult(
             check_id=self.ctx.definition.id,
             revision=self.ctx.definition.revision,
             target_id=self.ctx.target_id,
             subject=self.ctx.subject,
-            status="completed",
+            status=status,
+            reason=reason,
             outcome=outcome,
             findings=self.findings,
             verified=self.verified,
             gaps=self.gaps,
-            final_url=self.final.url,
-            status_code=self.final.status,
+            notes=notes or [],
+            final_url=self.final.url if self.final else None,
+            status_code=self.final.status if self.final else None,
         )
 
 

@@ -45,10 +45,12 @@ class CheckContext:
 
 Check = Callable[[CheckContext], Awaitable[CheckResult]]
 
+from lazypen.checks.exposures import check_exposures  # noqa: E402
 from lazypen.checks.page import check_cookies, check_cors, check_headers  # noqa: E402
 
 CHECKS: dict[str, Check] = {
     "http.headers": check_headers,
     "http.cookies": check_cookies,
     "http.cors": check_cors,
+    "http.exposures": check_exposures,
 }

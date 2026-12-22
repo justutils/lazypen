@@ -58,7 +58,7 @@ HARDENED = [
 
 
 def test_registry():
-    assert set(CHECKS) == {"http.headers", "http.cookies", "http.cors"}
+    assert set(CHECKS) == {"http.headers", "http.cookies", "http.cors", "http.exposures"}
 
 
 def test_headers_html_http():
