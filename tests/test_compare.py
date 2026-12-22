@@ -100,12 +100,14 @@ def test_3_not_executed_and_not_comparable():
     assert states(changes) == [("unverifiable", "not_comparable")]
 
 
-def test_3_info_not_executed_is_omitted_from_carried():
+def test_3_info_not_executed_is_carried():
     info = finding(severity="info")
     prev = run("A", [check(findings=[info])])
     changes, carried = compare(prev, [], set())
     assert states(changes) == [("unverifiable", "not_executed")]
-    assert carried == []
+    assert [(p.finding.fingerprint, p.reason) for p in carried] == [
+        (info.fingerprint, "not_executed")
+    ]
 
 
 def test_4_revision_differs():

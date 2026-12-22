@@ -143,8 +143,6 @@ def compare(
             changes.append(_change("not_detected", finding))
             continue
         changes.append(_change("unverifiable", finding, reason))
-        if reason == "not_executed" and finding.severity == "info":
-            continue
         carried.append(problem.model_copy(update={"reason": reason}))
 
     previous_fingerprints = {p.finding.fingerprint for p in previous_problems}
