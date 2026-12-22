@@ -151,6 +151,38 @@ class TestSelection(Model):
         return values
 
 
+PanelKind = Literal["telescope", "horizon", "swagger"]
+
+
+class ExtraPath(Model):
+    path: Annotated[str, Field(max_length=128)]
+    kind: PanelKind
+
+    @field_validator("path")
+    @classmethod
+    def safe_path(cls, value):
+        if (
+            not value.startswith("/")
+            or value.startswith("//")
+            or any(c.isspace() or ord(c) < 32 or c in "?#\\" for c in value)
+            or ".." in value.split("/")
+        ):
+            raise ValueError("Percorso non valido")
+        return value
+
+
+class Exposures(Model):
+    extra_paths: Annotated[list[ExtraPath], Field(max_length=20)] = Field(default_factory=list)
+
+    @field_validator("extra_paths")
+    @classmethod
+    def unique_paths(cls, values):
+        paths = [v.path for v in values]
+        if len(set(paths)) != len(paths):
+            raise ValueError("Percorsi duplicati")
+        return values
+
+
 class Environment(Model):
     schema_version: Literal["1.0"] = "1.0"
     id: Identifier
@@ -162,6 +194,7 @@ class Environment(Model):
     destructive_enabled: StrictBool = False
     permissions: Permissions = Field(default_factory=Permissions)
     limits: Limits = Field(default_factory=Limits)
+    exposures: Exposures = Field(default_factory=Exposures)
 
     @field_validator("targets")
     @classmethod
@@ -190,6 +223,7 @@ class TestDefinition(Model):
     estimated_seconds: int = 1
     implemented: StrictBool = False
     requires_https: StrictBool = False
+    per: Literal["target", "origin"] = "target"
 
 
 class Decision(Model):

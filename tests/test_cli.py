@@ -32,7 +32,7 @@ def test_catalog_marks_unimplemented():
     result = runner.invoke(app, ["catalog", "--json"])
     assert result.exit_code == 0, result.output
     catalog = json.loads(result.stdout)
-    assert len(catalog) == 4
+    assert len(catalog) == 7
     assert all(not t["implemented"] for t in catalog)
 
 
@@ -47,7 +47,7 @@ def test_plan_json_without_side_effects(args):
     assert result.exit_code == 0, result.output
     plan = json.loads(result.stdout)
     assert plan["schema_version"] == "1.0"
-    assert len(plan["items"]) == 4
+    assert len(plan["items"]) == 7
     assert all(i["status"] in {"unavailable", "excluded"} for i in plan["items"])
     assert plan["registered"] is (args[0] == "--env")
 
@@ -94,8 +94,9 @@ def test_group_and_configured_exclusions(tmp_path):
     result = runner.invoke(app, ["plan", "--env", str(path), "--group", "http", "--json"])
     assert result.exit_code == 0, result.output
     items = json.loads(result.stdout)["items"]
-    assert items[0]["reason"] == "explicitly_excluded"
-    assert all(i["status"] == "excluded" for i in items)
+    headers = next(i for i in items if i["test_id"] == "http.headers")
+    assert headers["reason"] == "explicitly_excluded"
+    assert headers["status"] == "excluded"
 
 
 def test_output_is_private_and_never_overwritten(tmp_path):

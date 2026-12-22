@@ -42,7 +42,7 @@ def validation_message(error: ValidationError) -> str:
         "kind", "value", "component_id", "concurrency", "requests_per_second",
         "timeout_seconds", "max_requests", "max_extracted_records",
         "allowed_hosts", "allowed_ports", "allowed_cidrs", "profile",
-        "include_tests", "include_groups", "exclude_tests",
+        "include_tests", "include_groups", "exclude_tests", "extra_paths", "path",
     }
     for item in error.errors(include_input=False, include_context=False):
         locations.append(".".join(

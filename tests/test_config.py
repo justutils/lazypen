@@ -124,3 +124,19 @@ def test_malformed_date_is_configuration_error(tmp_path):
         load_environment(path)
     assert str(error.value) == "Documento YAML non valido"
     assert error.value.__suppress_context__
+
+
+def test_exposures_loaded_and_defaulted(tmp_path):
+    assert load_environment(write(tmp_path, base())).exposures.extra_paths == []
+    data = base() | {"exposures": {"extra_paths": [{"path": "/docs", "kind": "swagger"}]}}
+    env = load_environment(write(tmp_path, data))
+    assert env.exposures.extra_paths[0].path == "/docs"
+
+
+def test_invalid_exposure_path_message_hides_value(tmp_path):
+    bad = {"path": "/a?sentinel-secret", "kind": "swagger"}
+    data = base() | {"exposures": {"extra_paths": [bad]}}
+    with pytest.raises(ConfigurationError) as exc:
+        load_environment(write(tmp_path, data))
+    assert "sentinel-secret" not in str(exc.value)
+    assert "exposures.extra_paths.0.path" in str(exc.value)

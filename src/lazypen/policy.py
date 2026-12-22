@@ -10,6 +10,7 @@ from lazypen.models import (
     Scope,
     Target,
     TestDefinition,
+    normalize_host,
 )
 
 
@@ -36,13 +37,29 @@ def validate_target_scope(target: Target, scope: Scope) -> Decision:
     if target.kind == "source":
         return Decision(allowed=True, reason="allowed")
     if target.kind == "url":
-        parts = urlsplit(target.value)
-        value = parts.hostname
+        return validate_url_scope(target.value, scope)
+    return _validate_host(target.value, scope)
+
+
+def validate_url_scope(url: str, scope: Scope) -> Decision:
+    try:
+        parts = urlsplit(url)
+        if parts.scheme not in ("http", "https") or parts.username is not None:
+            raise ValueError
+        if parts.password is not None or not parts.hostname:
+            raise ValueError
+        host = normalize_host(parts.hostname)
         port = parts.port or (443 if parts.scheme == "https" else 80)
-        if port not in scope.allowed_ports:
-            return Decision(allowed=False, reason="out_of_scope")
-    else:
-        value = target.value
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        return Decision(allowed=False, reason="out_of_scope")
+    if port not in scope.allowed_ports:
+        return Decision(allowed=False, reason="out_of_scope")
+    return _validate_host(host, scope)
+
+
+def _validate_host(value: str, scope: Scope) -> Decision:
     if value in scope.allowed_hosts:
         return Decision(allowed=True, reason="allowed")
     try:

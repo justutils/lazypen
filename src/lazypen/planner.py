@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from lazypen.config import ConfigurationError
 from lazypen.models import Plan, PlanItem, PlanningContext, TestDefinition, TestSelection
 from lazypen.policy import evaluate_effects, validate_target_scope
+from lazypen.urls import origin_of
 
 _PROFILES = {
     "application": {"http", "tls", "source"},
@@ -34,6 +35,7 @@ def build_plan(
             raise ConfigurationError("Un bersaglio è fuori dall'ambito autorizzato")
 
     items = []
+    seen_origins = set()
     for target in env.targets:
         for test in sorted(catalog, key=lambda t: t.id):
             selected = (
@@ -62,8 +64,12 @@ def build_plan(
                     reason = decision.reason
                 elif not test.implemented:
                     status, reason = "unavailable", "not_implemented"
+                elif test.per == "origin" and (test.id, origin_of(target.value)) in seen_origins:
+                    reason = "duplicate_origin"
                 else:
                     status, reason = "eligible", "allowed"
+                    if test.per == "origin":
+                        seen_origins.add((test.id, origin_of(target.value)))
             items.append(PlanItem(
                 target_id=target.id, test_id=test.id, revision=test.revision,
                 status=status, reason=reason, effects=test.effects, warnings=warnings,

@@ -18,26 +18,30 @@ def context(**patch):
 def test_builtin_unimplemented_and_deterministic():
     plan = build_plan(context(), get_catalog())
     assert [item.test_id for item in plan.items] == [
-        "http.headers", "network.services", "source.stack", "tls.configuration",
+        "http.cookies", "http.cors", "http.exposures", "http.headers",
+        "network.services", "source.stack", "tls.configuration",
     ]
     assert [i.status for i in plan.items] == [
-        "unavailable", "excluded", "excluded", "unavailable",
+        "unavailable", "unavailable", "unavailable", "unavailable",
+        "excluded", "excluded", "unavailable",
     ]
-    assert len({(i.target_id, i.test_id) for i in plan.items}) == 4
+    assert len({(i.target_id, i.test_id) for i in plan.items}) == 7
 
 
 def test_explicit_only_does_not_extend_profile():
     plan = build_plan(context(), get_catalog(),
                       TestSelection(include_tests=["http.headers"]), explicit_only=True)
-    assert plan.items[0].reason == "not_implemented"
-    assert all(i.reason == "profile_excluded" for i in plan.items[1:])
+    by_id = {i.test_id: i.reason for i in plan.items}
+    assert by_id.pop("http.headers") == "not_implemented"
+    assert all(r == "profile_excluded" for r in by_id.values())
 
 
 def test_exclusions_win_over_inclusions():
     plan = build_plan(context(), get_catalog(), TestSelection(
         include_tests=["http.headers"], exclude_tests=["http.headers"],
     ))
-    assert plan.items[0].reason == "explicitly_excluded"
+    headers = next(i for i in plan.items if i.test_id == "http.headers")
+    assert headers.reason == "explicitly_excluded"
 
 
 @pytest.mark.parametrize("selection", [
@@ -52,7 +56,10 @@ def test_unknown_selection_rejected(selection):
 def test_http_does_not_plan_tls():
     ctx = context(targets=[{"id": "web", "kind": "url", "value": "http://localhost"}],
                   scope={"allowed_hosts": ["localhost"], "allowed_ports": [80]})
-    assert build_plan(ctx, get_catalog()).items[-1].reason == "https_required"
+    plan = build_plan(ctx, get_catalog())
+    assert next(i for i in plan.items if i.test_id == "tls.configuration").reason == (
+        "https_required"
+    )
 
 
 def synthetic(**patch):
@@ -95,4 +102,30 @@ def test_profile_and_group_selection():
     plan = build_plan(context(), get_catalog(), TestSelection(
         profile="network", include_groups=["http"],
     ))
-    assert plan.items[0].reason == "not_implemented"
+    assert {i.test_id for i in plan.items if i.reason == "not_implemented"} >= {"http.headers"}
+
+
+def origin_context(**patch):
+    return context(
+        targets=[
+            {"id": "root", "kind": "url", "value": "http://127.0.0.1:8000"},
+            {"id": "api", "kind": "url", "value": "http://127.0.0.1:8000/api"},
+        ],
+        scope={"allowed_hosts": ["127.0.0.1"], "allowed_ports": [8000]},
+    )
+
+
+def test_per_origin_deduplicates_same_origin():
+    plan = build_plan(origin_context(), synthetic(per="origin"))
+    assert [(i.target_id, i.status, i.reason) for i in plan.items] == [
+        ("root", "eligible", "allowed"), ("api", "excluded", "duplicate_origin"),
+    ]
+
+
+def test_per_target_keeps_all():
+    plan = build_plan(origin_context(), synthetic())
+    assert [i.status for i in plan.items] == ["eligible", "eligible"]
+
+
+def test_environment_defaults_exposures():
+    assert context().environment.exposures.extra_paths == []

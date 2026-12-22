@@ -14,6 +14,7 @@ REASONS = {
     "destructive_disabled": "Test invasivi disabilitati nell'ambiente",
     "permission_denied": "Permesso specifico mancante",
     "unknown_effect": "Effetto sconosciuto o non dichiarato",
+    "duplicate_origin": "Già verificato per la stessa origine",
     "out_of_scope": "Bersaglio fuori ambito",
 }
 STATUSES = {

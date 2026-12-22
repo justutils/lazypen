@@ -10,6 +10,19 @@ def get_catalog() -> tuple[TestDefinition, ...]:
             target_kinds=["url"], effects=["low_impact"], estimated_seconds=10,
         ),
         TestDefinition(
+            id="http.cookies", group="http", description="Attributi dei cookie",
+            target_kinds=["url"], effects=["low_impact"], estimated_seconds=10,
+        ),
+        TestDefinition(
+            id="http.cors", group="http", description="Configurazione CORS",
+            target_kinds=["url"], effects=["low_impact"], estimated_seconds=10,
+        ),
+        TestDefinition(
+            id="http.exposures", group="http", description="File e pannelli esposti",
+            target_kinds=["url"], effects=["low_impact"], estimated_seconds=30,
+            per="origin",
+        ),
+        TestDefinition(
             id="tls.configuration", group="tls", description="Configurazione TLS",
             target_kinds=["url"], effects=["low_impact"], requires_https=True,
             required_tools=["testssl.sh"], estimated_seconds=60,
