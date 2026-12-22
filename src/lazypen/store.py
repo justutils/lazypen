@@ -205,8 +205,6 @@ class RunStore:
                 summary = summarize(manifest, results) if summarize is not None else None
                 if summary is not None:
                     _atomic_write(path / "summary.md", summary)
-                if not (path / "results.json").exists():
-                    _atomic_write(path / "results.json", _dump(results))
                 _atomic_write(path / "manifest.json", _dump(manifest))
                 recovered.append(path.name)
             except StoreError:

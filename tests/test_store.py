@@ -128,8 +128,12 @@ def test_recover(tmp_path):
     run_id = _make_running(store)
     (store.runs / "20260101T000000Z-0000").mkdir()  # senza manifest: ignorata
     assert store.recover(lambda m, r: f"stato {m.status}") == [run_id]
-    m, _ = store.load(run_id)
+    path = store.path_of(run_id)
+    m = RunManifest.model_validate_json((path / "manifest.json").read_text())
     assert m.status == "interrupted" and m.ended_at is not None
+    assert not (path / "results.json").exists()
+    with pytest.raises(StoreError, match="mancanti"):
+        store.load(run_id)
     assert (store.path_of(run_id) / "summary.md").read_text() == "stato interrupted"
     assert store.recover() == []
 
