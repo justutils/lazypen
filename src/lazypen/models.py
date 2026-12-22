@@ -169,9 +169,8 @@ class ExtraPath(Model):
                 c.isspace() or unicodedata.category(c).startswith("C") or c in "?#\\"
                 for c in value
             )
-            or {".", ".."} & set(value.split("/"))
-            # Segmenti punto codificati (%2e) verrebbero normalizzati dal server.
-            or "%2e" in value.lower()
+            # Anche codificati (%2e): il server li normalizzerebbe uscendo dal percorso.
+            or {".", ".."} & {s.lower().replace("%2e", ".") for s in value.split("/")}
         ):
             raise ValueError("Percorso non valido")
         return value

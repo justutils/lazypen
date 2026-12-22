@@ -104,7 +104,7 @@ Un problema richiede il riconoscimento del contenuto; una richiesta a un percors
 
 Profili: `auto` (tutto il catalogo con compatibilità verificata per target), `application` (http/tls/source), `network`, `source`. Le inclusioni estendono il profilo; le esclusioni prevalgono. Test e gruppi sconosciuti sono errori.
 
-Le opzioni CLI ripetibili `--test` e `--group` selezionano solo quanto richiesto e conservano le esclusioni YAML. Ogni coppia target/test resta nel piano, con stato e motivazione: `eligible`, `excluded` o `unavailable`. I controlli `http.*` sono `eligible` sui bersagli URL. `http.exposures` vale per origine: con più bersagli sulla stessa origine viene eseguito una volta e per gli altri risulta escluso con motivo `duplicate_origin`.
+Le opzioni CLI ripetibili `--test` e `--group` selezionano solo quanto richiesto e conservano le esclusioni YAML. Ogni coppia target/test resta nel piano, con stato e motivazione: `eligible`, `excluded` o `unavailable`. I controlli `http.*` sono `eligible` sui bersagli URL. `http.exposures` vale per origine: con più bersagli sulla stessa origine viene eseguito una volta e per gli altri risulta escluso con motivo `duplicate_origin`. Due bersagli con lo stesso URL (anche scritto in modo diverso) si controllano una sola volta: i risultati sono attribuiti al primo, il secondo risulta escluso con motivo `duplicate_target`.
 
 Le funzionalità configurate a false escludono controlli che le richiedono. Una funzionalità omessa è sconosciuta; produce un avviso se richiesta, non una dichiarazione di assenza. L'attuale catalogo non ha prerequisiti di funzionalità e non inferisce nulla da languages/frameworks: questi campi sono già accettati per le fasi successive.
 

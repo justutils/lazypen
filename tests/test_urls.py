@@ -3,7 +3,7 @@ from pydantic import ValidationError
 
 from lazypen.models import Exposures, ExtraPath, Scope
 from lazypen.policy import validate_url_scope
-from lazypen.urls import canonical_url, origin_of
+from lazypen.urls import canonical_url, origin_of, public_url
 
 
 @pytest.mark.parametrize("url,expected", [
@@ -76,12 +76,23 @@ def test_invalid_extra_paths(path):
         "/%2e%2e/b",
         "/a/%2E/b",
         "/a/.%2e/b",
-        "/a%2Eb",
+        "/a/%2E./b",
+        "/a/%2e",
+        "/a\u0378b",
     ],
 )
 def test_extra_path_rejects_controls_and_dot_segments(path):
     with pytest.raises(ValidationError):
         ExtraPath(path=path, kind="telescope")
+
+
+@pytest.mark.parametrize("path", ["/foo%2ejson", "/a%2Eb", "/%2e%2e%2e", "/.well-known", "/a.b"])
+def test_extra_path_accepts_encoded_dots_inside_segments(path):
+    assert ExtraPath(path=path, kind="swagger").path == path
+
+
+def test_public_url_strips_path_parameters():
+    assert public_url("http://a.test/login;jsessionid=X/b;v=1") == "http://a.test/login/b"
 
 
 def test_valid_extra_path_and_limits():

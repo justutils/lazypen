@@ -14,7 +14,7 @@ import httpcore
 from lazypen import __version__
 from lazypen.models import Limits, Scope
 from lazypen.policy import validate_url_scope
-from lazypen.urls import canonical_url, origin_of, parse_url
+from lazypen.urls import canonical_url, origin_of, parse_url, public_url
 
 Resolver = Callable[[str, int], Awaitable[list[str]]]
 
@@ -277,7 +277,7 @@ class ScopedClient:
                         truncated = True
                         break
                 return Response(
-                    url=canonical_url(url),
+                    url=public_url(url),
                     status=response.status,
                     headers=tuple(
                         (k.decode("latin-1").lower(), v.decode("latin-1"))

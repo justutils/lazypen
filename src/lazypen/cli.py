@@ -223,17 +223,23 @@ def plan(
 def _emit(
     manifest: RunManifest, results: RunResults, path: Path, json_output: bool
 ) -> None:
-    if json_output:
-        typer.echo(json.dumps(
-            {
-                "manifest": manifest.model_dump(mode="json"),
-                "results": results.model_dump(mode="json"),
-                "path": str(path),
-            },
-            indent=2,
-        ))
-    else:
-        typer.echo(render_terminal(manifest, results, path))
+    try:
+        if json_output:
+            content = json.dumps(
+                {
+                    "manifest": manifest.model_dump(mode="json"),
+                    "results": results.model_dump(mode="json"),
+                    "path": str(path),
+                },
+                indent=2,
+            )
+        else:
+            content = render_terminal(manifest, results, path)
+    except Exception:
+        # Un errore di presentazione non deve mostrare traceback né testo dell'eccezione.
+        typer.echo("Errore operativo durante l'esecuzione o la lettura del report.", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(content)
 
 
 def _progress(message: str) -> None:

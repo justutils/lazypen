@@ -124,7 +124,10 @@ def _is_ip(host: str) -> bool:
 
 
 # Sorgenti che ammettono qualsiasi origine: `*`, solo schema (`https:`) o `schema://*`.
-_ANY_ORIGIN = re.compile(r"\*|[a-z][a-z0-9+.-]*:(?://\*)?", re.I)
+# Anche con porta o percorso (`https://*:443`, `*:*`, `http://*/x`) l'host `*` vale ogni origine.
+_ANY_ORIGIN = re.compile(
+    r"[a-z][a-z0-9+.-]*:|(?:[a-z][a-z0-9+.-]*://)?\*(?::(?:[0-9]+|\*))?(?:/.*)?", re.I
+)
 
 
 def _frame_ancestors_protects(policy: str) -> bool:

@@ -160,3 +160,20 @@ def test_show_operational_error_is_generic(lab, monkeypatch, error):
     assert "Traceback" not in result.output
     expected = "Errore operativo" if error is ValueError else "Impossibile leggere o scrivere"
     assert expected in result.stderr
+
+
+@pytest.mark.parametrize("command", ["run", "show"])
+def test_render_failure_is_generic(lab, monkeypatch, command):
+    ran = run_lab(lab, "--json")
+    run_id = json.loads(ran.stdout)["manifest"]["run_id"]
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("sentinel-secret-detail")
+
+    monkeypatch.setattr("lazypen.cli.render_terminal", broken)
+    result = run_lab(lab) if command == "run" else runner.invoke(app, ["show", run_id])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "Errore operativo" in result.stderr
+    assert "sentinel-secret-detail" not in result.output
+    assert "Traceback" not in result.output

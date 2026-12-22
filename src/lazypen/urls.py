@@ -37,6 +37,13 @@ def canonical_url(url: str) -> str:
     return _origin(scheme, host, port) + path
 
 
+def public_url(url: str) -> str:
+    """URL canonico senza parametri di percorso (`;jsessionid=…`), da salvare nei report."""
+    scheme, host, port, path = parse_url(url)
+    path = "/".join(segment.split(";", 1)[0] for segment in path.split("/"))
+    return _origin(scheme, host, port) + path
+
+
 def origin_of(url: str) -> str:
     scheme, host, port, _ = parse_url(url)
     return _origin(scheme, host, port)

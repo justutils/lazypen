@@ -515,3 +515,32 @@ def test_temporary_source_or_network_has_nothing_to_run(kind, extra, tmp_path, d
     assert "Nessun controllo eseguibile" in result.stderr
     assert "Traceback" not in result.output
     assert run_ids(data_home) == before
+
+
+def test_path_parameters_never_stored(tmp_path, data_home):
+    secret = "sentinel-jsessionid"
+    login = Reply(200, [("Content-Type", "text/html")], b"<html><title>Horizon</title></html>")
+    routes = {
+        "/": Reply(302, [("Location", f"/login;jsessionid={secret}")]),
+        "/horizon": Reply(302, [("Location", f"/admin;jsessionid={secret}/horizon")]),
+        f"/login;jsessionid={secret}": login,
+        f"/admin;jsessionid={secret}/horizon": login,
+    }
+    with Lab(routes) as lab:
+        env = write_env(tmp_path / "env.yaml", lab.port)
+        ran = invoke("run", "--env", env, "--json")
+        shown = invoke("show", json.loads(ran.stdout)["manifest"]["run_id"])
+    payload = json.loads(ran.stdout)
+    finding = next(
+        f
+        for c in payload["results"]["checks"]
+        for f in c["findings"]
+        if f["rule"] == "horizon_exposed"
+    )
+    assert finding["evidence"]["redirected_to"] == "/admin/horizon"
+    files = [p for p in data_home.rglob("*") if p.is_file()]
+    assert files
+    for path in files:
+        assert secret not in path.read_text(encoding="utf-8", errors="replace")
+    for result in (ran, shown):
+        assert secret not in result.output
