@@ -1,5 +1,6 @@
 """Server HTTP di prova su loopback, con pause e invio lento."""
 
+import errno
 import socket
 import socketserver
 import ssl
@@ -36,16 +37,53 @@ class _Server(socketserver.ThreadingTCPServer):
         pass
 
 
+def _bind(port: int, handler: type[socketserver.BaseRequestHandler]) -> _Server:
+    """Una porta fissa può essere ancora occupata per poco dopo un riavvio: riprova."""
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            return _Server(("127.0.0.1", port), handler)
+        except OSError as error:
+            if port == 0 or error.errno != errno.EADDRINUSE or time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
+
+
+def reserve_port(port: int) -> socket.socket:
+    """Socket legato ma non in ascolto: le connessioni sono rifiutate e la porta resta libera
+    solo per chi chiude questo socket (nessun altro processo o test può prenderla)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        _retry_bind(sock, port)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
+def _retry_bind(sock: socket.socket, port: int) -> None:
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            sock.bind(("127.0.0.1", port))
+            return
+        except OSError as error:
+            if error.errno != errno.EADDRINUSE or time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
+
+
 class Lab:
     def __init__(
         self,
         routes: dict[str, Reply | Callable[[Request], Reply]],
-        default: Reply = Reply(404),
+        default: Reply | None = None,
         tls: ssl.SSLContext | None = None,
         port: int = 0,
     ):
         self.routes = routes
-        self.default = default
+        self.default = default if default is not None else Reply(404)
         self.tls = tls
         self.requests: list[Request] = []
         self.active = 0
@@ -58,7 +96,7 @@ class Lab:
             def handle(self):
                 lab._handle(self.request)
 
-        self._server = _Server(("127.0.0.1", port), Handler)
+        self._server = _bind(port, Handler)
         self.port: int = self._server.server_address[1]
         scheme = "https" if tls else "http"
         self.url = f"{scheme}://127.0.0.1:{self.port}"

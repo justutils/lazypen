@@ -381,8 +381,6 @@ def test_conftest_blocks_external_network():
         sock.close()
 
 
-
-
 def test_tls_error_on_plain_text_server():
     listener = socket.create_server(("127.0.0.1", 0))
     port = listener.getsockname()[1]

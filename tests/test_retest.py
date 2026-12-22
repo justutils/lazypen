@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from lab import Lab, Reply
+from lab import Lab, Reply, reserve_port
 from typer.testing import CliRunner
 
 from lazypen.checks import CHECKS
@@ -150,6 +150,7 @@ def test_never_resolved_on_error(failure, tmp_path):
     lab.__enter__()
     port = lab.port
     env = write_env(tmp_path / "env.yaml", port)
+    reserved = None
     try:
         first = first_run(env)
         # Il server non viene corretto: un "non più rilevato" sarebbe un falso risultato.
@@ -160,6 +161,8 @@ def test_never_resolved_on_error(failure, tmp_path):
             write_env(env, port, timeout_seconds=0.5)
         elif failure == "down":
             lab.__exit__()
+            # La porta resta occupata (connessioni rifiutate) fino al riavvio del server.
+            reserved = reserve_port(port)
         else:
             write_env(env, port, max_requests=1)
         result = retest(first["manifest"]["run_id"])
@@ -171,6 +174,8 @@ def test_never_resolved_on_error(failure, tmp_path):
         assert set(problems(first)) <= open_after
 
         if failure == "down":
+            reserved.close()
+            reserved = None
             lab = Lab(fixed_routes(), port=port)
             lab.__enter__()
         else:
@@ -183,6 +188,8 @@ def test_never_resolved_on_error(failure, tmp_path):
         for fingerprint in problems(first):
             assert changes[fingerprint] == ("not_detected", None)
     finally:
+        if reserved is not None:
+            reserved.close()
         lab.__exit__()
 
 
