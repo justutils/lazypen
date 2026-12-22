@@ -1,7 +1,6 @@
 """Autorizzazioni sugli effetti e ambito statico, senza DNS o processi."""
 
 import ipaddress
-from urllib.parse import urlsplit
 
 from lazypen.models import (
     Decision,
@@ -10,8 +9,8 @@ from lazypen.models import (
     Scope,
     Target,
     TestDefinition,
-    normalize_host,
 )
+from lazypen.urls import parse_url
 
 
 def evaluate_effects(context: PlanningContext, test: TestDefinition) -> Decision:
@@ -43,17 +42,10 @@ def validate_target_scope(target: Target, scope: Scope) -> Decision:
 
 def validate_url_scope(url: str, scope: Scope) -> Decision:
     try:
-        parts = urlsplit(url)
-        if parts.scheme not in ("http", "https") or parts.username is not None:
-            raise ValueError
-        if parts.password is not None or not parts.hostname:
-            raise ValueError
-        host = normalize_host(parts.hostname)
-        port = parts.port or (443 if parts.scheme == "https" else 80)
-        if not 1 <= port <= 65535:
-            raise ValueError
+        scheme, host, port, _ = parse_url(url)
     except ValueError:
         return Decision(allowed=False, reason="out_of_scope")
+    port = port or (443 if scheme == "https" else 80)
     if port not in scope.allowed_ports:
         return Decision(allowed=False, reason="out_of_scope")
     return _validate_host(host, scope)

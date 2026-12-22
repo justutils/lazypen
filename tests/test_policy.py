@@ -78,3 +78,11 @@ def test_target_scope(kind, value, scope, allowed):
 def test_local_source_needs_no_network_scope(tmp_path):
     target = Target(id="s", kind="source", value=str(tmp_path))
     assert validate_target_scope(target, Scope()).allowed
+
+
+def test_zero_port_not_defaulted():
+    from lazypen.models import Scope
+    from lazypen.policy import validate_url_scope
+    scope = Scope(allowed_hosts=["app.test"], allowed_ports=[80])
+    assert not validate_url_scope("http://app.test:0/", scope).allowed
+    assert validate_url_scope("http://app.test/", scope).allowed

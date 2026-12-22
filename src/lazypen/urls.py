@@ -7,7 +7,7 @@ from lazypen.models import normalize_host
 _DEFAULT_PORTS = {"http": 80, "https": 443}
 
 
-def _parse(url: str) -> tuple[str, str, int | None, str]:
+def parse_url(url: str) -> tuple[str, str, int | None, str]:
     if not isinstance(url, str) or any(c.isspace() or ord(c) < 32 for c in url) or "\\" in url:
         raise ValueError("URL non valido")
     parts = urlsplit(url)
@@ -33,10 +33,10 @@ def _origin(scheme: str, host: str, port: int | None) -> str:
 
 
 def canonical_url(url: str) -> str:
-    scheme, host, port, path = _parse(url)
+    scheme, host, port, path = parse_url(url)
     return _origin(scheme, host, port) + path
 
 
 def origin_of(url: str) -> str:
-    scheme, host, port, _ = _parse(url)
+    scheme, host, port, _ = parse_url(url)
     return _origin(scheme, host, port)

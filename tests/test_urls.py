@@ -40,6 +40,9 @@ def test_canonical_url_rejects_invalid(url):
     ("ftp://app.test:8000/", False),
     ("http://user:pw@app.test:8000/", False),
     ("http://app.test:99999/", False),
+    ("http://app.test:0/", False),
+    ("http://app.test:8000/a b", False),
+    ("http://app.test:8000/a\\b", False),
 ])
 def test_url_scope(url, allowed):
     scope = Scope(allowed_hosts=["app.test"], allowed_ports=[8000])
