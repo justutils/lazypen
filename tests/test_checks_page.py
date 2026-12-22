@@ -108,6 +108,22 @@ def test_hardened_https(server_tls):
     assert "header:strict-transport-security" in result.verified
 
 
+@pytest.mark.parametrize(
+    ("policy", "protected"),
+    [
+        ("frame-ancestors 'none'", True),
+        ("frame-ancestors 'self' https://app.test", True),
+        ("frame-ancestors *", False),
+        ("default-src 'self'; frame-ancestors https://app.test *", False),
+    ],
+)
+def test_frame_ancestors_wildcard_is_not_protection(policy, protected):
+    headers = [HTML, ("Content-Security-Policy", policy)]
+    with Lab({"/": Reply(200, headers)}) as lab:
+        result = one(lab, "http.headers")
+    assert ("framing_missing" not in rules(result)) is protected
+
+
 def test_disclosure_hides_value():
     headers = [
         ("Content-Type", "text/plain"), ("X-Content-Type-Options", "nosniff"),
@@ -146,6 +162,18 @@ def test_cookie_secure_only_over_https(server_tls):
     assert "cookie:*" in result.verified
     with Lab({"/": Reply(200, cookies)}) as lab:
         assert one(lab, "http.cookies").findings == []
+
+
+def test_cookie_expired_is_deletion():
+    cookies = [
+        ("Set-Cookie", "gone=; Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
+        ("Set-Cookie", "later=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT"),
+        ("Set-Cookie", "odd=1; Expires=not-a-date"),
+        ("Set-Cookie", "kept=1; Max-Age=3600; Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
+    ]
+    with Lab({"/": Reply(200, cookies)}) as lab:
+        result = one(lab, "http.cookies")
+    assert {f.location for f in result.findings} == {"cookie:later", "cookie:odd", "cookie:kept"}
 
 
 def test_cookie_on_redirect():

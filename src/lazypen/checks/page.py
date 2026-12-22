@@ -1,7 +1,8 @@
 """Header di sicurezza, attributi dei cookie e CORS."""
 
 import ipaddress
-import re
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 from lazypen.checks.common import Builder, Rule, gap_reason, is_html
 from lazypen.results import CheckResult, Gap, clean_text
@@ -120,6 +121,15 @@ def _is_ip(host: str) -> bool:
     return True
 
 
+def _frame_ancestors_protects(policy: str) -> bool:
+    """Vero se la policy ha frame-ancestors senza `*`, che consentirebbe ogni origine."""
+    for directive in policy.split(";"):
+        tokens = directive.split()
+        if tokens and tokens[0].lower() == "frame-ancestors":
+            return "*" not in tokens[1:]
+    return False
+
+
 async def check_headers(ctx) -> CheckResult:
     exchange = await ctx.pages.get(ctx.client, ctx.subject)
     final = exchange.final
@@ -152,7 +162,7 @@ async def check_headers(ctx) -> CheckResult:
 
         frame = final.values("x-frame-options")
         protected = any(v.strip().upper() in ("DENY", "SAMEORIGIN") for v in frame) or any(
-            re.search(r"(^|;)\s*frame-ancestors\b", v, re.I) for v in csp
+            _frame_ancestors_protects(v) for v in csp
         )
         if not protected:
             evidence = {"header": "x-frame-options"}
@@ -200,11 +210,24 @@ def _parse_set_cookie(raw: str) -> tuple[str, dict[str, str]] | None:
     return name, parsed
 
 
-def _deleted(attributes: dict[str, str]) -> bool:
+def _expired(value: str) -> bool:
     try:
-        return "max-age" in attributes and int(attributes["max-age"]) <= 0
-    except ValueError:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError, OverflowError):
         return False
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    return when <= datetime.now(UTC)
+
+
+def _deleted(attributes: dict[str, str]) -> bool:
+    # Max-Age prevale su Expires (RFC 6265); una data non valida non è una cancellazione.
+    if "max-age" in attributes:
+        try:
+            return int(attributes["max-age"]) <= 0
+        except ValueError:
+            return False
+    return "expires" in attributes and _expired(attributes["expires"])
 
 
 async def check_cookies(ctx) -> CheckResult:
