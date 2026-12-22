@@ -334,22 +334,22 @@ def retest(
         typer.echo("Esecuzione ancora in corso: attendi che finisca.", err=True)
         raise typer.Exit(1)
 
+    # Le sole informazioni non giustificano una nuova esecuzione.
+    wanted = {
+        (p.finding.check_id, p.finding.subject)
+        for p in open_problems(previous)
+        if p.finding.severity != "info"
+    }
     if all_checks:
-        wanted = {(c.check_id, c.subject) for c in previous.checks}
-    else:
-        # Le sole informazioni non giustificano una nuova esecuzione.
-        wanted = {
-            (p.finding.check_id, p.finding.subject)
-            for p in open_problems(previous)
-            if p.finding.severity != "info"
-        }
-        if not wanted:
-            typer.echo(
-                "Nessun problema aperto da ricontrollare; "
-                "usa --all per ripetere tutti i controlli.",
-                err=json_output,
-            )
-            return
+        # Anche i problemi riportati da esecuzioni precedenti, non solo i controlli eseguiti.
+        wanted |= {(c.check_id, c.subject) for c in previous.checks}
+    elif not wanted:
+        typer.echo(
+            "Nessun problema aperto da ricontrollare; "
+            "usa --all per ripetere tutti i controlli.",
+            err=json_output,
+        )
+        return
 
     with _operational_errors():
         try:

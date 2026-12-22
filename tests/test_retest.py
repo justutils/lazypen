@@ -277,6 +277,26 @@ def test_environment_exclusion_kept(tmp_path):
             assert fingerprint in carried(payload)
 
 
+def test_all_includes_carried_problems(tmp_path):
+    with Lab(broken_routes()) as lab:
+        env = write_env(tmp_path / "env.yaml", lab.port)
+        first = first_run(env)
+        data = yaml.safe_load(env.read_text())
+        data["tests"] = {"exclude_tests": ["http.cors"]}
+        env.write_text(yaml.safe_dump(data))
+        second = json.loads(retest(first["manifest"]["run_id"]).stdout)
+        assert "http.cors" not in {c["check_id"] for c in second["results"]["checks"]}
+        write_env(env, lab.port)
+        result = retest(second["manifest"]["run_id"], "--all")
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert {c["check_id"] for c in payload["results"]["checks"]} == HTTP_CHECKS
+    changes = states(payload)
+    for fingerprint, finding in problems(first).items():
+        if finding["check_id"] == "http.cors":
+            assert changes[fingerprint] == ("still_present", None)
+
+
 def test_environment_file_missing(tmp_path):
     with Lab(broken_routes()) as lab:
         env = write_env(tmp_path / "env.yaml", lab.port)
