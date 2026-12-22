@@ -106,6 +106,11 @@ def test_forbidden_address_allowed_by_cidr():
     assert address_allowed("127.0.0.1", Scope())
     assert address_allowed("10.1.2.3", Scope())
     assert not address_allowed("not-an-ip", Scope())
+    assert not address_allowed("64:ff9b::a9fe:a9fe", Scope())
+    assert not address_allowed("::169.254.169.254", Scope())
+    assert not address_allowed("::", Scope())
+    assert address_allowed("::1", Scope())
+    assert address_allowed("64:ff9b::a9fe:a9fe", Scope(allowed_cidrs=["169.254.0.0/16"]))
 
 
 def test_dns_failure_is_cached():
@@ -128,6 +133,34 @@ def test_dns_failure_is_cached():
         return reasons, client.requests_sent
 
     assert run(main()) == (["dns_error", "dns_error"], 0)
+    assert calls == ["app.test"]
+
+
+def test_resolver_timeout_is_cached():
+    calls = []
+
+    async def slow(host, port):
+        calls.append(host)
+        await asyncio.sleep(2)
+        return ["127.0.0.1"]
+
+    scope = Scope(allowed_hosts=["app.test"], allowed_ports=[80])
+    limits = Limits(timeout_seconds=0.2, requests_per_second=20)
+
+    async def main():
+        client = ScopedClient(scope, limits, slow)
+        results = []
+        for _ in range(2):
+            start = time.monotonic()
+            with pytest.raises(RequestFailure) as info:
+                await client.fetch("http://app.test/")
+            results.append((info.value.reason, time.monotonic() - start))
+        await client.aclose()
+        return results
+
+    (first, _), (second, elapsed) = run(main())
+    assert first == second == "timeout"
+    assert elapsed < 0.1
     assert calls == ["app.test"]
 
 
@@ -163,9 +196,45 @@ def test_redirect_limit():
         assert len(lab.requests) == 6
 
 
-def test_unparsable_location():
-    with Lab({"/": Reply(302, [("Location", "http://exa mple/")])}) as lab:
+@pytest.mark.parametrize("location", ["http://exa mple/", "https:///nohost", "/a\x01b"])
+def test_unparsable_location(location):
+    with Lab({"/": Reply(302, [("Location", location)])}) as lab:
         assert failure(scope_for(lab), lab.url + "/") == "protocol_error"
+
+
+@pytest.mark.parametrize(
+    ("location", "blocked"),
+    [
+        ("ftp://files.test:21/pub/x?k=v#f", "ftp://files.test:21/pub/x"),
+        ("javascript:alert(1)", "javascript:"),
+        ("mailto:a@b.test", "mailto:"),
+        ("http://u:p@127.0.0.1:{port}/in?q=1", "http://127.0.0.1:{port}/in"),
+    ],
+)
+def test_foreign_location_is_blocked_redirect(location, blocked):
+    with Lab({}) as lab:
+        with Lab({"/": Reply(302, [("Location", location.format(port=lab.port))])}) as start:
+            scope = scope_for(start, lab)
+            exchange, _ = run(fetch_once(scope, start.url + "/"))
+        assert lab.requests == []
+    assert [hop.status for hop in exchange.hops] == [302]
+    assert exchange.blocked_redirect == blocked.format(port=lab.port)
+
+
+def test_caller_headers_merge_case_insensitively():
+    with Lab({"/": Reply(200)}) as lab:
+        run(fetch_once(scope_for(lab), lab.url + "/", headers={"ACCEPT": "text/html", "X-A": "1"}))
+        sent = lab.requests[0].headers
+    assert [v for k, v in sent if k.lower() == "accept"] == ["text/html"]
+    assert [v for k, v in sent if k.lower() == "x-a"] == ["1"]
+
+
+@pytest.mark.parametrize("name", ["Cookie", "authorization", "Proxy-Authorization", "HOST"])
+def test_caller_credentials_rejected(name):
+    with Lab({}) as lab:
+        with pytest.raises(ValueError):
+            run(fetch_once(scope_for(lab), lab.url + "/", headers={name: "x"}))
+        assert lab.requests == []
 
 
 def test_cookies_are_not_sent_back():
@@ -208,7 +277,7 @@ def test_budget():
 
 
 def test_rate_and_concurrency():
-    with Lab({"/": Reply(200, delay=0.05)}) as lab:
+    with Lab({"/": Reply(200)}) as lab:
 
         async def burst(limits):
             client = ScopedClient(scope_for(lab), limits)
@@ -220,7 +289,10 @@ def test_rate_and_concurrency():
                 await client.aclose()
 
         assert run(burst(Limits(concurrency=4, requests_per_second=10))) >= 0.3
-        assert lab.max_active >= 1
+
+    with Lab({"/": Reply(200, delay=0.2)}) as lab:
+        run(burst(Limits(concurrency=4, requests_per_second=20)))
+        assert lab.max_active > 1
         lab.max_active = 0
         run(burst(Limits(concurrency=1, requests_per_second=20)))
         assert lab.max_active == 1
@@ -247,6 +319,8 @@ def test_untrusted_certificate():
     ca = trustme.CA()
     server = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ca.issue_cert("app.test").configure_cert(server)
+    names = []
+    server.sni_callback = lambda sock, name, ctx: names.append(name)
     with Lab({"/": Reply(200, body=b"tls")}, tls=server) as lab:
         url = f"https://app.test:{lab.port}/"
         exchange, client = run(
@@ -257,6 +331,21 @@ def test_untrusted_certificate():
     assert exchange.final.body == b"tls"
     assert client.unverified_origins == {f"https://app.test:{lab.port}"}
     assert client.requests_sent == 2
+    assert names and set(names) == {"app.test"}
+
+
+def test_tries_resolved_addresses_in_order():
+    async def resolve(host, port):
+        # Nulla ascolta su ::1 per questa porta: il Lab è solo su 127.0.0.1.
+        return ["::1", "127.0.0.1"]
+
+    with Lab({"/": Reply(200, body=b"second")}) as lab:
+        url = f"http://app.test:{lab.port}/"
+        scope = scope_for(lab, hosts=["app.test"])
+        exchange, client = run(fetch_once(scope, url, resolver=resolve))
+    assert exchange.final.body == b"second"
+    assert client.resolved == {"app.test": ["::1", "127.0.0.1"]}
+    assert client.requests_sent == 1
 
 
 def test_proxy_variables_ignored(monkeypatch):

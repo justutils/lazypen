@@ -20,6 +20,9 @@ Resolver = Callable[[str, int], Awaitable[list[str]]]
 
 MAX_REDIRECTS = 5
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
+FORBIDDEN_CALLER_HEADERS = {"cookie", "authorization", "proxy-authorization", "host"}
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_COMPATIBLE = ipaddress.ip_network("::/96")
 
 
 class RequestFailure(Exception):
@@ -57,14 +60,26 @@ def address_allowed(ip: str, scope: Scope) -> bool:
         address = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    candidates = [address]
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        candidates.append(address.ipv4_mapped)
+    candidates = [address, *_embedded_ipv4(address)]
     for entry in scope.allowed_cidrs:
         network = ipaddress.ip_network(entry)
         if any(c.version == network.version and c in network for c in candidates):
             return True
     return not any(c.is_link_local or c.is_multicast or c.is_unspecified for c in candidates)
+
+
+def _embedded_ipv4(address) -> list[ipaddress.IPv4Address]:
+    """IPv4 incapsulati: mappati, NAT64 e la vecchia forma compatibile."""
+    if not isinstance(address, ipaddress.IPv6Address):
+        return []
+    if address.ipv4_mapped is not None:
+        return [address.ipv4_mapped]
+    low = ipaddress.IPv4Address(int(address) & 0xFFFFFFFF)
+    if address in _NAT64:
+        return [low]
+    if address in _COMPATIBLE and int(address) > 1:
+        return [low]
+    return []
 
 
 async def system_resolver(host: str, port: int) -> list[str]:
@@ -119,6 +134,7 @@ class ScopedClient:
         self.requests_sent = 0
         self._resolver = resolver or system_resolver
         self._failures: dict[str, str] = {}
+        self._interrupted: set[str] = set()
         self._resolving: dict[str, asyncio.Lock] = {}
         self._slots = asyncio.Semaphore(limits.concurrency)
         self._pace = asyncio.Lock()
@@ -143,6 +159,9 @@ class ScopedClient:
     async def fetch(
         self, url: str, *, headers: Mapping[str, str] = {}, max_body: int = 1_048_576
     ) -> Exchange:
+        extra = {name.lower(): value for name, value in headers.items()}
+        if forbidden := FORBIDDEN_CALLER_HEADERS & extra.keys():
+            raise ValueError(f"Header non ammessi: {sorted(forbidden)}")
         hops: list[Response] = []
         current = url
         while True:
@@ -152,25 +171,30 @@ class ScopedClient:
                 raise RequestFailure("out_of_scope")
             if len(hops) > MAX_REDIRECTS:
                 raise RequestFailure("too_many_redirects")
-            response = await self._request(current, headers, max_body)
+            response = await self._request(current, extra, max_body)
             hops.append(response)
             location = response.values("location")
             if response.status not in REDIRECT_STATUSES or not location:
                 return Exchange(tuple(hops), None)
             current = urljoin(current, location[0])
-            try:
-                parse_url(current)
-            except ValueError:
-                raise RequestFailure("protocol_error") from None
+            blocked = _foreign_redirect(current)
+            if blocked is not None:
+                return Exchange(tuple(hops), blocked)
 
     async def _request(self, url: str, extra: Mapping[str, str], max_body: int) -> Response:
+        host = parse_url(url)[1]
         async with self._slots:
             await self._wait_turn()
             try:
                 async with asyncio.timeout(self.limits.timeout_seconds):
                     return await self._send(url, extra, max_body)
             except TimeoutError:
+                if host in self._interrupted:
+                    # Risoluzione scaduta: memorizzata come gli altri fallimenti DNS.
+                    self._failures.setdefault(host, "timeout")
                 raise RequestFailure("timeout") from None
+            finally:
+                self._interrupted.discard(host)
 
     async def _wait_turn(self) -> None:
         async with self._pace:
@@ -189,6 +213,9 @@ class ScopedClient:
                 except ValueError:
                     try:
                         candidates = await self._resolver(host, port)
+                    except asyncio.CancelledError:
+                        self._interrupted.add(host)
+                        raise
                     except (OSError, UnicodeError):
                         candidates = []
                         self._failures[host] = "dns_error"
@@ -217,12 +244,12 @@ class ScopedClient:
             scheme=scheme.encode(), host=host.encode(), port=port, target=target.encode()
         )
         headers = {
-            "User-Agent": f"lazypen/{__version__}",
-            "Accept": "*/*",
-            "Accept-Encoding": "identity",
+            "host": origin.split("://", 1)[1],
+            "user-agent": f"lazypen/{__version__}",
+            "accept": "*/*",
+            "accept-encoding": "identity",
             **extra,
         }
-        headers["Host"] = origin.split("://", 1)[1]
         verified = scheme == "https" and origin not in self.unverified_origins
         self._consume_budget()
         try:
@@ -281,3 +308,34 @@ def _cause(exc: httpcore.ConnectError) -> BaseException | None:
         if isinstance(candidate, BaseException):
             return candidate
     return None
+
+
+def _foreign_redirect(url: str) -> str | None:
+    """None se `url` è HTTP(S) senza credenziali; altrimenti la sua forma ripulita.
+
+    Un URL che non si può interpretare affatto è un errore di protocollo.
+    """
+    if any(c.isspace() or ord(c) < 32 for c in url) or "\\" in url:
+        raise RequestFailure("protocol_error")
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        raise RequestFailure("protocol_error") from None
+    scheme = parts.scheme.lower()
+    if not scheme:
+        raise RequestFailure("protocol_error")
+    if scheme in ("http", "https"):
+        if not parts.hostname:
+            raise RequestFailure("protocol_error")
+        if parts.username is None and parts.password is None:
+            try:
+                parse_url(url)
+            except ValueError:
+                raise RequestFailure("protocol_error") from None
+            return None
+    if not parts.hostname:
+        return f"{scheme}:"
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    authority = host if port is None else f"{host}:{port}"
+    return f"{scheme}://{authority}{parts.path or '/'}"
