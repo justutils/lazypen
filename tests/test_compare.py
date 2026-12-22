@@ -174,6 +174,51 @@ def test_unverifiable_survives_two_retests():
     assert changes[0].state == "not_detected" and carried == []
 
 
+def test_carried_reason_is_updated_and_found_in_kept():
+    _, carried = compare(prev_run(), [check(status="failed", reason="timeout")], set())
+    assert (carried[0].found_in, carried[0].reason) == ("A", "timeout")
+    second = run("B", [], carried=carried)
+    _, carried2 = compare(
+        second, [check(verified=[problem.location])], {(problem.check_id, problem.subject)}
+    )
+    assert (carried2[0].found_in, carried2[0].reason) == ("A", "check_excluded")
+
+
+def test_carried_then_resolved_is_not_carried_again():
+    _, carried = compare(prev_run(), [check(status="failed", reason="timeout")], set())
+    changes, carried2 = compare(
+        run("B", [], carried=carried), [check(verified=[problem.location])], set()
+    )
+    assert [c.state for c in changes] == ["not_detected"] and carried2 == []
+
+
+def test_gap_beats_verified():
+    gap = Gap(location="header:*", reason="rate_limited")
+    new = check(verified=[problem.location], gaps=[gap])
+    changes, _ = compare(prev_run(), [new], set())
+    assert states(changes) == [("unverifiable", "rate_limited")]
+
+
+def test_exact_gap_beats_prefix_gap():
+    gaps = [Gap(location="*", reason="general"), Gap(location=problem.location, reason="exact")]
+    changes, _ = compare(prev_run(), [check(gaps=gaps)], set())
+    assert states(changes) == [("unverifiable", "exact")]
+
+
+def test_previous_gap_means_not_previously_verified():
+    fresh = finding(location="header:x-debug-a")
+    old = check(verified=["header:*"], gaps=[Gap(location="header:x-debug-*", reason="r")])
+    changes, _ = compare(run("A", [old]), [check(findings=[fresh])], set())
+    assert states(changes) == [("not_previously_verified", None)]
+
+
+def test_duplicate_new_checks_first_wins():
+    first = check(status="failed", reason="timeout")
+    second = check(verified=[problem.location])
+    changes, _ = compare(prev_run(), [first, second], set())
+    assert states(changes) == [("unverifiable", "timeout")]
+
+
 def test_exposure_fixed_by_404():
     exp = finding(check_id="http.exposures", location="path:/.env", status_code=200)
     prev = run(

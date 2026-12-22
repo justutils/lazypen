@@ -4,9 +4,12 @@ Regola di sicurezza: un problema non è mai "non rilevato" se il controllo non �
 stato completato, non è confrontabile e non ha verificato quella posizione.
 """
 
+from typing import Literal
+
 from lazypen.results import (
     CheckResult,
     Finding,
+    Gap,
     OpenProblem,
     ProblemChange,
     RunResults,
@@ -38,14 +41,22 @@ def _covers(pattern: str, location: str) -> bool:
     return pattern == location
 
 
+def _matching_gap(check: CheckResult, location: str) -> Gap | None:
+    exact = [g for g in check.gaps if g.location == location]
+    matching = exact or [g for g in check.gaps if _covers(g.location, location)]
+    return matching[0] if matching else None
+
+
 def _is_verified(check: CheckResult, location: str) -> bool:
+    # Una lacuna che copre la posizione prevale su `verified`.
+    if _matching_gap(check, location) is not None:
+        return False
     return any(_covers(entry, location) for entry in check.verified)
 
 
 def _gap_reason(check: CheckResult, location: str) -> str:
-    exact = [g for g in check.gaps if g.location == location]
-    matching = exact or [g for g in check.gaps if _covers(g.location, location)]
-    return matching[0].reason if matching else "position_not_verified"
+    gap = _matching_gap(check, location)
+    return gap.reason if gap else "position_not_verified"
 
 
 def _first(checks: list[CheckResult], check_id: str, subject: str) -> CheckResult | None:
@@ -77,9 +88,12 @@ def _unverifiable_reason(finding: Finding, checks: list[CheckResult]) -> str | N
     return None
 
 
-def _change(state: str, finding: Finding, reason: str | None = None) -> ProblemChange:
+State = Literal["still_present", "not_detected", "unverifiable", "new", "not_previously_verified"]
+
+
+def _change(state: State, finding: Finding, reason: str | None = None) -> ProblemChange:
     return ProblemChange(
-        state=state,  # type: ignore[arg-type]
+        state=state,
         fingerprint=finding.fingerprint,
         title=finding.title,
         severity=finding.severity,
@@ -90,21 +104,20 @@ def _change(state: str, finding: Finding, reason: str | None = None) -> ProblemC
 
 
 def _was_verified(previous: RunResults, check: CheckResult, finding: Finding) -> bool:
-    for old in previous.checks:
-        if (
-            old.check_id == check.check_id
-            and old.revision == check.revision
-            and old.target_id == check.target_id
-            and old.subject == check.subject
-            and old.status == "completed"
-            and _is_verified(old, finding.location)
-            and (
-                check.check_id not in PAGE_CHECKS
-                or (old.final_url, old.status_code) == (check.final_url, check.status_code)
-            )
-        ):
-            return True
-    return False
+    # Qui si confronta anche target_id (il bersaglio deve essere lo stesso per dire "nuovo"),
+    # mentre la risoluzione usa solo (check_id, subject).
+    old = _first(previous.checks, check.check_id, check.subject)
+    return (
+        old is not None
+        and old.revision == check.revision
+        and old.target_id == check.target_id
+        and old.status == "completed"
+        and _is_verified(old, finding.location)
+        and (
+            check.check_id not in PAGE_CHECKS
+            or (old.final_url, old.status_code) == (check.final_url, check.status_code)
+        )
+    )
 
 
 def compare(
@@ -132,7 +145,7 @@ def compare(
         changes.append(_change("unverifiable", finding, reason))
         if reason == "not_executed" and finding.severity == "info":
             continue
-        carried.append(problem)
+        carried.append(problem.model_copy(update={"reason": reason}))
 
     previous_fingerprints = {p.finding.fingerprint for p in previous_problems}
     seen: set[str] = set()
