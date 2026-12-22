@@ -150,9 +150,8 @@ class _Builder:
             )
         )
 
-    def verify_clean(self, *locations: str) -> None:
-        flagged = {f.location for f in self.findings}
-        self.verified.extend(loc for loc in locations if loc not in flagged)
+    def verify(self, *locations: str) -> None:
+        self.verified.extend(locations)
 
     def result(self) -> CheckResult:
         outcome = "finding" if self.findings else "inconclusive" if self.gaps else "no_finding"
@@ -226,14 +225,14 @@ async def check_headers(ctx) -> CheckResult:
             out.add("hsts_missing", location, shown)
         elif age < HSTS_MIN:
             out.add("hsts_short", location, shown)
-        out.verify_clean(location)
+        out.verify(location)
 
     if html:
         csp = [v for v in final.values("content-security-policy") if v.strip()]
         if not csp:
             out.add("csp_missing", "header:content-security-policy",
                     {"header": "content-security-policy"})
-        out.verify_clean("header:content-security-policy")
+        out.verify("header:content-security-policy")
 
         frame = final.values("x-frame-options")
         protected = any(v.strip().upper() in ("DENY", "SAMEORIGIN") for v in frame) or any(
@@ -244,12 +243,12 @@ async def check_headers(ctx) -> CheckResult:
             if frame:
                 evidence["value"] = clean_text(frame[0])
             out.add("framing_missing", "header:x-frame-options", evidence)
-        out.verify_clean("header:x-frame-options")
+        out.verify("header:x-frame-options")
 
         if not final.values("referrer-policy"):
             out.add("referrer_policy_missing", "header:referrer-policy",
                     {"header": "referrer-policy"})
-        out.verify_clean("header:referrer-policy")
+        out.verify("header:referrer-policy")
 
     sniff = final.values("x-content-type-options")
     tokens = {t.strip().lower() for v in sniff for t in v.split(",")}
@@ -258,7 +257,7 @@ async def check_headers(ctx) -> CheckResult:
         if sniff:
             evidence["value"] = clean_text(sniff[0])
         out.add("nosniff_missing", "header:x-content-type-options", evidence)
-    out.verify_clean("header:x-content-type-options")
+    out.verify("header:x-content-type-options")
 
     names = list(dict.fromkeys(name for name, _ in final.headers))
     for name in names:
@@ -266,9 +265,9 @@ async def check_headers(ctx) -> CheckResult:
             value = clean_text(final.values(name)[0])
             out.add("header_disclosure", f"header:{name}", {"header": name, "value": value}, name)
         elif name == "x-cache-key" or name.startswith("x-debug-"):
-            out.add("header_disclosure", f"header:{name}", {"header": clean_text(name)},
-                    clean_text(name))
-    out.verify_clean("header:x-powered-by", "header:x-cache-key", "header:x-debug-*")
+            shown = clean_text(name)
+            out.add("header_disclosure", f"header:{shown}", {"header": shown}, shown)
+    out.verify("header:x-powered-by", "header:x-cache-key", "header:x-debug-*")
     return out.result()
 
 
@@ -281,7 +280,7 @@ def _parse_set_cookie(raw: str) -> tuple[str, dict[str, str]] | None:
     parsed: dict[str, str] = {}
     for attribute in attributes:
         key, _, value = attribute.partition("=")
-        parsed.setdefault(key.strip().lower(), value.strip())
+        parsed[key.strip().lower()] = value.strip()
     return name, parsed
 
 
@@ -311,7 +310,10 @@ async def check_cookies(ctx) -> CheckResult:
                 out.add("cookie_secure_missing", location, evidence, shown)
             if "httponly" not in attributes and name != "XSRF-TOKEN":
                 out.add("cookie_httponly_missing", location, evidence, shown)
-            if attributes.get("samesite", "").lower() not in ("strict", "lax", "none"):
+            samesite = attributes.get("samesite", "").lower()
+            if samesite not in ("strict", "lax", "none") or (
+                samesite == "none" and "secure" not in attributes
+            ):
                 out.add("cookie_samesite_missing", location, evidence, shown)
     if reason:
         out.gaps.append(Gap(location="*", reason=reason))
@@ -339,5 +341,5 @@ async def check_cors(ctx) -> CheckResult:
         out.add("cors_reflected_credentials" if credentials else "cors_reflected", "cors", evidence)
     elif allow and allow[0] == "*":
         out.add("cors_wildcard", "cors", evidence)
-    out.verify_clean("cors")
+    out.verify("cors")
     return out.result()

@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from lazypen.models import Exposures, TestDefinition
 from lazypen.net import Exchange, RequestFailure, ScopedClient
@@ -40,7 +40,7 @@ class CheckContext:
     subject: str
     definition: TestDefinition
     exposures: Exposures
-    pages: PageCache = field(default_factory=PageCache)
+    pages: PageCache
 
 
 Check = Callable[[CheckContext], Awaitable[CheckResult]]

@@ -81,6 +81,7 @@ def test_headers_https(server_tls):
     with Lab({"/": Reply(200, short)}, tls=server_tls) as lab:
         result = one(lab, "http.headers", host="app.test")
     assert "hsts_short" in rules(result) and "hsts_missing" not in rules(result)
+    assert "header:strict-transport-security" in result.verified
     zero = [HTML, ("Strict-Transport-Security", "max-age=0")]
     with Lab({"/": Reply(200, zero)}, tls=server_tls) as lab:
         assert "hsts_missing" in rules(one(lab, "http.headers", host="app.test"))
@@ -179,6 +180,7 @@ def test_cors(headers, expected, severity):
         assert rules(result) == {expected}
         assert result.findings[0].severity == severity
         assert result.findings[0].location == "cors"
+        assert "cors" in result.verified
 
 
 @pytest.mark.parametrize("status", [500, 502, 503, 429])
@@ -264,3 +266,28 @@ def test_fingerprint_stable():
     value = fingerprint("c", "r", "s", "l")
     assert value == fingerprint("c", "r", "s", "l") and len(value) == 32
     assert value != fingerprint("c", "r", "s", "m")
+
+
+def test_cors_wildcard_with_credentials():
+    headers = [("Access-Control-Allow-Origin", "*"), ("Access-Control-Allow-Credentials", "true")]
+    with Lab({"/": Reply(200, headers)}) as lab:
+        result = one(lab, "http.cors")
+    assert rules(result) == {"cors_wildcard"}
+    assert result.findings[0].severity == "info"
+    assert result.findings[0].evidence["access-control-allow-credentials"] == "true"
+
+
+@pytest.mark.parametrize(
+    "cookie",
+    ["a=1; HttpOnly; SameSite=Lax; SameSite=bogus", "a=1; HttpOnly; SameSite=None"],
+)
+def test_cookie_samesite_invalid(cookie):
+    with Lab({"/": Reply(200, [("Set-Cookie", cookie)])}) as lab:
+        result = one(lab, "http.cookies")
+    assert rules(result) == {"cookie_samesite_missing"}
+
+
+def test_cookie_samesite_none_secure_ok(server_tls):
+    cookie = "a=1; HttpOnly; Secure; SameSite=None"
+    with Lab({"/": Reply(200, [("Set-Cookie", cookie)])}, tls=server_tls) as lab:
+        assert one(lab, "http.cookies", host="app.test").findings == []
