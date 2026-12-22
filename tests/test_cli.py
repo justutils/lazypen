@@ -193,3 +193,23 @@ def test_ctrl_c_exits_130(args, target, monkeypatch, tmp_path):
     assert "Interrotto" in result.stderr
     assert result.stdout == ""
     assert "Traceback" not in result.output
+
+
+def test_usage_error_families_pinned():
+    # Se Typer rinomina o rimuove la copia privata di Click, questo test deve fallire:
+    # altrimenti i messaggi del parser tornerebbero a mostrare gli argomenti grezzi.
+    import click
+    import typer
+    from typer._click.exceptions import NoSuchOption, UsageError
+
+    from lazypen import cli
+
+    assert cli._TyperUsageError is UsageError
+    assert set(cli._USAGE_ERRORS) == {click.UsageError, UsageError}
+    assert issubclass(NoSuchOption, UsageError)
+    assert not issubclass(UsageError, click.UsageError)
+    command = typer.main.get_command(app)
+    with pytest.raises(cli._USAGE_ERRORS) as raised:
+        command.main(["plan", "--sentinel-secret"], standalone_mode=False)
+    assert type(raised.value) is UsageError
+    assert raised.value.message == "Parametri non validi. Usa --help per la sintassi."

@@ -142,3 +142,21 @@ def test_value_error_during_execution_is_operational(lab, monkeypatch):
     result = run_lab(lab)
     assert result.exit_code == 1
     assert "sentinel-secret-detail" not in result.output
+
+
+@pytest.mark.parametrize("error", [ValueError, OSError])
+def test_show_operational_error_is_generic(lab, monkeypatch, error):
+    ran = run_lab(lab)
+    run_id = RUN_ID.search(ran.stdout).group(0)
+
+    def broken(self, run_id):
+        raise error("sentinel-secret-detail")
+
+    monkeypatch.setattr("lazypen.cli.RunStore.load", broken)
+    result = runner.invoke(app, ["show", run_id])
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "sentinel-secret-detail" not in result.output
+    assert "Traceback" not in result.output
+    expected = "Errore operativo" if error is ValueError else "Impossibile leggere o scrivere"
+    assert expected in result.stderr

@@ -5,7 +5,7 @@ import json
 import os
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 
 import click
@@ -25,7 +25,10 @@ from lazypen.results import RunManifest, RunResults
 from lazypen.store import RunStore, StoreError
 
 _SAFE_USAGE_MESSAGE = "Parametri non validi. Usa --help per la sintassi."
-# Typer recente include una copia propria di Click: le sue eccezioni non derivano da click.
+# Typer recente include una copia propria di Click (modulo privato `typer._click`): le sue
+# eccezioni non derivano da click.UsageError, quindi vanno intercettate entrambe le famiglie.
+# `click` resta una dipendenza dichiarata perché è importato qui direttamente e copre le
+# versioni di Typer senza copia interna. tests/test_cli.py fissa questo comportamento.
 try:
     from typer._click.exceptions import UsageError as _TyperUsageError
 except ImportError:
@@ -35,7 +38,7 @@ else:
     _USAGE_ERRORS = (click.UsageError, _TyperUsageError)
 
 
-def _safe_usage_error(exc, ctx):
+def _safe_usage_error(exc: Exception, ctx: Any) -> Exception:
     """Errore generico della stessa famiglia, senza i parametri originali."""
     vendored = _TyperUsageError is not None and isinstance(exc, _TyperUsageError)
     base = _TyperUsageError if vendored else click.UsageError
@@ -62,6 +65,14 @@ class _SafeErrorsGroup(TyperGroup):
             raise typer.Exit(130) from None
 
 
+EnvOption = Annotated[Path | None, typer.Option("--env", help="File ambiente YAML")]
+UrlOption = Annotated[str | None, typer.Option("--url", help="URL HTTP/HTTPS temporaneo")]
+SourceOption = Annotated[Path | None, typer.Option("--source", help="Cartella sorgente")]
+NetworkOption = Annotated[str | None, typer.Option("--network", help="Host, IP o CIDR")]
+TestsOption = Annotated[list[str] | None, typer.Option("--test", help="ID test, ripetibile")]
+GroupsOption = Annotated[list[str] | None, typer.Option("--group", help="Gruppo, ripetibile")]
+JsonOption = Annotated[bool, typer.Option("--json")]
+
 app = typer.Typer(
     cls=_SafeErrorsGroup,
     help="lazypen: pianifica ed esegue verifiche di sicurezza esterne su bersagli autorizzati.",
@@ -81,7 +92,7 @@ def main(ctx: typer.Context):
 
 
 @app.command()
-def catalog(json_output: Annotated[bool, typer.Option("--json")] = False):
+def catalog(json_output: JsonOption = False):
     """Elenca i controlli previsti e la loro disponibilità."""
     tests = get_catalog()
     if json_output:
@@ -190,13 +201,13 @@ def _operational_errors(configuration: bool = True):
 
 @app.command()
 def plan(
-    env: Annotated[Path | None, typer.Option("--env", help="File ambiente YAML")] = None,
-    url: Annotated[str | None, typer.Option("--url", help="URL HTTP/HTTPS temporaneo")] = None,
-    source: Annotated[Path | None, typer.Option("--source", help="Cartella sorgente")] = None,
-    network: Annotated[str | None, typer.Option("--network", help="Host, IP o CIDR")] = None,
-    tests: Annotated[list[str] | None, typer.Option("--test", help="ID test, ripetibile")] = None,
-    groups: Annotated[list[str] | None, typer.Option("--group", help="Gruppo, ripetibile")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    env: EnvOption = None,
+    url: UrlOption = None,
+    source: SourceOption = None,
+    network: NetworkOption = None,
+    tests: TestsOption = None,
+    groups: GroupsOption = None,
+    json_output: JsonOption = False,
     output: Annotated[Path | None, typer.Option("--output", help="Nuovo file di output")] = None,
 ):
     """Genera un piano motivato; non invia richieste né esegue controlli."""
@@ -251,13 +262,13 @@ def _execute(
 
 @app.command()
 def run(
-    env: Annotated[Path | None, typer.Option("--env", help="File ambiente YAML")] = None,
-    url: Annotated[str | None, typer.Option("--url", help="URL HTTP/HTTPS temporaneo")] = None,
-    source: Annotated[Path | None, typer.Option("--source", help="Cartella sorgente")] = None,
-    network: Annotated[str | None, typer.Option("--network", help="Host, IP o CIDR")] = None,
-    tests: Annotated[list[str] | None, typer.Option("--test", help="ID test, ripetibile")] = None,
-    groups: Annotated[list[str] | None, typer.Option("--group", help="Gruppo, ripetibile")] = None,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    env: EnvOption = None,
+    url: UrlOption = None,
+    source: SourceOption = None,
+    network: NetworkOption = None,
+    tests: TestsOption = None,
+    groups: GroupsOption = None,
+    json_output: JsonOption = False,
 ):
     """Esegue i controlli pianificati e salva il report dell'esecuzione."""
     with _operational_errors():
@@ -272,7 +283,7 @@ def run(
 @app.command()
 def show(
     run_id: Annotated[str, typer.Argument(metavar="ID", help="Identificativo dell'esecuzione")],
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    json_output: JsonOption = False,
 ):
     """Mostra un'esecuzione salvata."""
     with _operational_errors(configuration=False):
@@ -327,7 +338,7 @@ def retest(
     all_checks: Annotated[
         bool, typer.Option("--all", help="Ripete anche tutti i controlli eseguiti")
     ] = False,
-    json_output: Annotated[bool, typer.Option("--json")] = False,
+    json_output: JsonOption = False,
 ):
     """Ripete i controlli con problemi aperti e confronta con l'esecuzione indicata."""
     with _operational_errors(configuration=False):
