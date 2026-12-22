@@ -18,8 +18,18 @@ uv run lazypen plan --env examples/development.yaml
 uv run lazypen plan --url https://example.org --test http.headers --json
 ```
 
-Nessuno di questi comandi esegue scansioni. I controlli builtin risultano
-non disponibili finché gli adattatori non saranno implementati.
+`catalog` e `plan` non inviano richieste. `run` esegue i quattro controlli
+`http.*` (header, cookie, CORS, esposizioni) solo da remoto e senza credenziali,
+salva il report in `$XDG_DATA_HOME/lazypen/runs/<id>/` e `show ID` lo rilegge:
+
+```bash
+uv run lazypen run --url http://127.0.0.1:8000
+uv run lazypen show <ID> --json
+```
+
+Codici di uscita: 0 concluso, 1 errore operativo, 2 configurazione o nulla da
+eseguire, 3 controllo fallito, saltato o inconclusivo, 130 annullato. Gli altri
+controlli del catalogo restano non ancora implementati.
 
 Installazione come comando utente: `uv tool install .`, poi
 `uv tool update-shell` se necessario. Nessun sudo richiesto.

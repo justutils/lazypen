@@ -1,7 +1,9 @@
-"""CLI di pianificazione: nessun accesso di rete e nessun avvio scanner."""
+"""CLI: pianificazione, esecuzione dei controlli e consultazione dei report."""
 
+import asyncio
 import json
 import os
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -13,9 +15,13 @@ from typer.core import TyperGroup
 
 from lazypen.catalog import get_catalog
 from lazypen.config import ConfigurationError, EnvironmentReadError, load_environment
+from lazypen.engine import NothingToRun, execute
 from lazypen.models import Environment, PlanningContext, Scope, Target, TestSelection
 from lazypen.planner import build_plan
 from lazypen.render import render_plan
+from lazypen.report import exit_code, render_summary, render_terminal
+from lazypen.results import RunManifest, RunResults
+from lazypen.store import RunStore, StoreError
 
 _SAFE_USAGE_MESSAGE = "Parametri non validi. Usa --help per la sintassi."
 # Typer recente include una copia propria di Click: le sue eccezioni non derivano da click.
@@ -53,7 +59,7 @@ class _SafeErrorsGroup(TyperGroup):
 
 app = typer.Typer(
     cls=_SafeErrorsGroup,
-    help="lazypen: pianifica verifiche di sicurezza. Nessuna scansione in questa fase.",
+    help="lazypen: pianifica ed esegue verifiche di sicurezza esterne su bersagli autorizzati.",
     add_completion=False,
     pretty_exceptions_enable=False,
     rich_markup_mode=None,
@@ -64,7 +70,7 @@ app = typer.Typer(
 def main(ctx: typer.Context):
     if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
-        typer.echo("La TUI sarà disponibile nella fase 4; usa plan per pianificare.")
+        typer.echo("La TUI sarà disponibile nella fase 4; usa plan, run e show dalla CLI.")
 
 
 @app.command()
@@ -75,7 +81,8 @@ def catalog(json_output: Annotated[bool, typer.Option("--json")] = False):
         typer.echo(json.dumps([t.model_dump(mode="json") for t in tests], indent=2))
     else:
         for test in tests:
-            typer.echo(f"{test.id} | {test.group} | {test.description} | Non ancora implementato")
+            status = "Disponibile" if test.implemented else "Non ancora implementato"
+            typer.echo(f"{test.id} | {test.group} | {test.description} | {status}")
 
 
 def _temporary_context(kind: str, value: str) -> PlanningContext:
@@ -112,6 +119,62 @@ def _write_output(path: Path, content: str) -> None:
         raise
 
 
+def _context_from_options(
+    env: Path | None, url: str | None, source: Path | None, network: str | None
+) -> tuple[PlanningContext, Path | None]:
+    """Contesto di pianificazione e percorso assoluto dell'ambiente, se censito."""
+    if sum(value is not None for value in (env, url, source, network)) != 1:
+        raise ConfigurationError("Specificare una sola origine: --env, --url, --source o --network")
+    if env is not None:
+        return PlanningContext(environment=load_environment(env), registered=True), env.resolve()
+    if url is not None:
+        return _temporary_context("url", url), None
+    if source is not None:
+        return _temporary_context("source", str(source)), None
+    return _temporary_context("network", network), None
+
+
+def _plan_for(
+    context: PlanningContext, tests: list[str] | None, groups: list[str] | None
+):
+    explicit = tests is not None or groups is not None
+    selection = None
+    if explicit:
+        selection = TestSelection(
+            include_tests=tests or [], include_groups=groups or [],
+            exclude_tests=context.environment.tests.exclude_tests,
+        )
+    return build_plan(context, get_catalog(), selection, explicit_only=explicit)
+
+
+@contextmanager
+def _operational_errors():
+    """Traduce le eccezioni attese in messaggi sicuri e codici di uscita."""
+    try:
+        yield
+    except EnvironmentReadError:
+        typer.echo("Impossibile leggere il file ambiente.", err=True)
+        raise typer.Exit(1) from None
+    except ConfigurationError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from None
+    except NothingToRun:
+        typer.echo("Nessun controllo eseguibile per i parametri indicati.", err=True)
+        raise typer.Exit(2) from None
+    except StoreError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    except (ValidationError, ValueError):
+        typer.echo("Configurazione o bersaglio non valido; verifica i parametri.", err=True)
+        raise typer.Exit(2) from None
+    except OSError:
+        typer.echo(
+            "Impossibile leggere o scrivere il file richiesto; verifica percorso e permessi.",
+            err=True,
+        )
+        raise typer.Exit(1) from None
+
+
 @app.command()
 def plan(
     env: Annotated[Path | None, typer.Option("--env", help="File ambiente YAML")] = None,
@@ -123,45 +186,70 @@ def plan(
     json_output: Annotated[bool, typer.Option("--json")] = False,
     output: Annotated[Path | None, typer.Option("--output", help="Nuovo file di output")] = None,
 ):
-    """Genera un piano motivato; non invia richieste né esegue scanner."""
-    try:
-        if sum(value is not None for value in (env, url, source, network)) != 1:
-            raise ConfigurationError(
-                "Specificare una sola origine: --env, --url, --source o --network"
-            )
-        if env is not None:
-            context = PlanningContext(environment=load_environment(env), registered=True)
-        elif url is not None:
-            context = _temporary_context("url", url)
-        elif source is not None:
-            context = _temporary_context("source", str(source))
-        else:
-            context = _temporary_context("network", network)
-        explicit = tests is not None or groups is not None
-        selection = None
-        if explicit:
-            selection = TestSelection(
-                include_tests=tests or [], include_groups=groups or [],
-                exclude_tests=context.environment.tests.exclude_tests,
-            )
-        result = build_plan(context, get_catalog(), selection, explicit_only=explicit)
-        content = render_plan(result, json_output)
+    """Genera un piano motivato; non invia richieste né esegue controlli."""
+    with _operational_errors():
+        context, _ = _context_from_options(env, url, source, network)
+        content = render_plan(_plan_for(context, tests, groups), json_output)
         if output is None:
             typer.echo(content)
         else:
             _write_output(output, content)
-    except EnvironmentReadError:
-        typer.echo("Impossibile leggere il file ambiente.", err=True)
-        raise typer.Exit(1) from None
-    except ConfigurationError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(2) from None
-    except (ValidationError, ValueError):
-        typer.echo("Configurazione o bersaglio non valido; verifica i parametri.", err=True)
-        raise typer.Exit(2) from None
-    except OSError:
-        typer.echo(
-            "Impossibile leggere o scrivere il file richiesto; verifica percorso e permessi.",
-            err=True,
-        )
-        raise typer.Exit(1) from None
+
+
+def _emit(
+    manifest: RunManifest, results: RunResults, path: Path, json_output: bool
+) -> None:
+    if json_output:
+        typer.echo(json.dumps(
+            {
+                "manifest": manifest.model_dump(mode="json"),
+                "results": results.model_dump(mode="json"),
+                "path": str(path),
+            },
+            indent=2,
+        ))
+    else:
+        typer.echo(render_terminal(manifest, results, path))
+
+
+def _progress(message: str) -> None:
+    typer.echo(message, err=True)
+
+
+@app.command()
+def run(
+    env: Annotated[Path | None, typer.Option("--env", help="File ambiente YAML")] = None,
+    url: Annotated[str | None, typer.Option("--url", help="URL HTTP/HTTPS temporaneo")] = None,
+    source: Annotated[Path | None, typer.Option("--source", help="Cartella sorgente")] = None,
+    network: Annotated[str | None, typer.Option("--network", help="Host, IP o CIDR")] = None,
+    tests: Annotated[list[str] | None, typer.Option("--test", help="ID test, ripetibile")] = None,
+    groups: Annotated[list[str] | None, typer.Option("--group", help="Gruppo, ripetibile")] = None,
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+):
+    """Esegue i controlli pianificati e salva il report dell'esecuzione."""
+    with _operational_errors():
+        context, env_path = _context_from_options(env, url, source, network)
+        plan_result = _plan_for(context, tests, groups)
+        store = RunStore()
+        store.recover(render_summary)
+        outcome = asyncio.run(execute(
+            context, plan_result, get_catalog(), store,
+            environment_path=env_path, progress=_progress, summarize=render_summary,
+        ))
+        _emit(outcome.manifest, outcome.results, outcome.path, json_output)
+        code = exit_code(outcome.manifest, outcome.results)
+    if code:
+        raise typer.Exit(code)
+
+
+@app.command()
+def show(
+    run_id: Annotated[str, typer.Argument(metavar="ID", help="Identificativo dell'esecuzione")],
+    json_output: Annotated[bool, typer.Option("--json")] = False,
+):
+    """Mostra un'esecuzione salvata."""
+    with _operational_errors():
+        store = RunStore()
+        store.recover(render_summary)
+        manifest, results = store.load(run_id)
+        _emit(manifest, results, store.path_of(run_id), json_output)

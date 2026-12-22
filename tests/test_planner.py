@@ -15,14 +15,14 @@ def context(**patch):
     return PlanningContext(environment=Environment(**(data | patch)), registered=True)
 
 
-def test_builtin_unimplemented_and_deterministic():
+def test_builtin_availability_and_deterministic():
     plan = build_plan(context(), get_catalog())
     assert [item.test_id for item in plan.items] == [
         "http.cookies", "http.cors", "http.exposures", "http.headers",
         "network.services", "source.stack", "tls.configuration",
     ]
     assert [i.status for i in plan.items] == [
-        "unavailable", "unavailable", "unavailable", "unavailable",
+        "eligible", "eligible", "eligible", "eligible",
         "excluded", "excluded", "unavailable",
     ]
     assert len({(i.target_id, i.test_id) for i in plan.items}) == 7
@@ -32,7 +32,7 @@ def test_explicit_only_does_not_extend_profile():
     plan = build_plan(context(), get_catalog(),
                       TestSelection(include_tests=["http.headers"]), explicit_only=True)
     by_id = {i.test_id: i.reason for i in plan.items}
-    assert by_id.pop("http.headers") == "not_implemented"
+    assert by_id.pop("http.headers") == "allowed"
     assert all(r == "profile_excluded" for r in by_id.values())
 
 
@@ -102,7 +102,7 @@ def test_profile_and_group_selection():
     plan = build_plan(context(), get_catalog(), TestSelection(
         profile="network", include_groups=["http"],
     ))
-    assert {i.test_id for i in plan.items if i.reason == "not_implemented"} >= {"http.headers"}
+    assert {i.test_id for i in plan.items if i.reason == "allowed"} >= {"http.headers"}
 
 
 def origin_context(**patch):

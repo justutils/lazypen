@@ -1,4 +1,4 @@
-"""Catalogo iniziale: descrizioni di controlli futuri, nessun runner."""
+"""Catalogo dei controlli; `implemented` indica quelli eseguibili."""
 
 from lazypen.models import TestDefinition
 
@@ -7,18 +7,22 @@ def get_catalog() -> tuple[TestDefinition, ...]:
     return (
         TestDefinition(
             id="http.headers", group="http", description="Configurazione header HTTP",
+            implemented=True,
             target_kinds=["url"], effects=["low_impact"], estimated_seconds=10,
         ),
         TestDefinition(
             id="http.cookies", group="http", description="Attributi dei cookie",
+            implemented=True,
             target_kinds=["url"], effects=["low_impact"], estimated_seconds=10,
         ),
         TestDefinition(
             id="http.cors", group="http", description="Configurazione CORS",
+            implemented=True,
             target_kinds=["url"], effects=["low_impact"], estimated_seconds=10,
         ),
         TestDefinition(
             id="http.exposures", group="http", description="File e pannelli esposti",
+            implemented=True,
             target_kinds=["url"], effects=["low_impact"], estimated_seconds=30,
             per="origin",
         ),

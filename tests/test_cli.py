@@ -28,12 +28,14 @@ def test_help(args):
     assert "plan" in result.output.lower()
 
 
-def test_catalog_marks_unimplemented():
+def test_catalog_marks_availability():
     result = runner.invoke(app, ["catalog", "--json"])
     assert result.exit_code == 0, result.output
     catalog = json.loads(result.stdout)
     assert len(catalog) == 7
-    assert all(not t["implemented"] for t in catalog)
+    assert {t["id"] for t in catalog if t["implemented"]} == {
+        "http.headers", "http.cookies", "http.cors", "http.exposures",
+    }
 
 
 @pytest.mark.parametrize("args", [
@@ -48,7 +50,10 @@ def test_plan_json_without_side_effects(args):
     plan = json.loads(result.stdout)
     assert plan["schema_version"] == "1.0"
     assert len(plan["items"]) == 7
-    assert all(i["status"] in {"unavailable", "excluded"} for i in plan["items"])
+    assert all(i["status"] in {"eligible", "unavailable", "excluded"} for i in plan["items"])
+    assert {i["test_id"] for i in plan["items"] if i["status"] == "eligible"} <= {
+        "http.headers", "http.cookies", "http.cors", "http.exposures",
+    }
     assert plan["registered"] is (args[0] == "--env")
 
 
