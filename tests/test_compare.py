@@ -239,3 +239,13 @@ def test_missing_cookie_with_same_response_is_not_detected():
     new = check(check_id="http.cookies", verified=["cookie:*"])
     changes, _ = compare(prev, [new], set())
     assert [c.state for c in changes] == ["not_detected"]
+
+
+def test_was_verified_uses_first_duplicate_previous_check():
+    fresh = finding(location="header:x-debug-a")
+    verified = check(verified=["header:*"])
+    failed = check(status="failed", reason="timeout")
+    changes, _ = compare(run("A", [failed, verified]), [check(findings=[fresh])], set())
+    assert states(changes) == [("not_previously_verified", None)]
+    changes, _ = compare(run("A", [verified, failed]), [check(findings=[fresh])], set())
+    assert states(changes) == [("new", None)]
