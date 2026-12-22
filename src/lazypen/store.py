@@ -46,6 +46,21 @@ def _atomic_write(path: Path, data: str) -> None:
     except BaseException:
         _remove(tmp)
         raise
+    _fsync_dir(path.parent)
+
+
+def _fsync_dir(path: Path) -> None:
+    """Rende durevole la rinomina; alcune piattaforme non lo consentono: si ignora."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
 
 
 def _remove(tmp: str) -> None:
@@ -191,6 +206,12 @@ class RunStore:
         for path in sorted(self.runs.iterdir()):
             if not RUN_ID.fullmatch(path.name) or not (path / "manifest.json").is_file():
                 continue
+            # Prima il solo manifest: le esecuzioni concluse non si leggono oltre.
+            try:
+                if _read(path / "manifest.json", RunManifest).status not in _ACTIVE:
+                    continue
+            except StoreError:
+                continue
             try:
                 fd = _lock(path / "lock")
             except OSError:
@@ -207,7 +228,9 @@ class RunStore:
                     _atomic_write(path / "summary.md", summary)
                 _atomic_write(path / "manifest.json", _dump(manifest))
                 recovered.append(path.name)
-            except StoreError:
+            except Exception:
+                # Anche un errore del riepilogo: l'esecuzione resta attiva e si riprova la
+                # prossima volta, senza fermare il recupero delle altre.
                 continue
             finally:
                 os.close(fd)

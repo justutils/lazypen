@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+import lazypen.store as store_module
 from lazypen.models import Plan
 from lazypen.results import RunManifest, RunResults
 from lazypen.store import RunStore, StoreError, default_root
@@ -27,6 +28,11 @@ def manifest(run_id: str, status: str = "running", **extra) -> RunManifest:
         registered=False,
         **extra,
     )
+
+
+def status(store: RunStore, run_id: str) -> str:
+    text = (store.path_of(run_id) / "manifest.json").read_text()
+    return RunManifest.model_validate_json(text).status
 
 
 def mode(path: Path) -> int:
@@ -231,10 +237,78 @@ def test_recover_summarize_failure_leaves_run_running(tmp_path):
     def boom(*_):
         raise RuntimeError("x")
 
-    with pytest.raises(RuntimeError):
-        store.recover(boom)
+    assert store.recover(boom) == []
     assert store.load(run_id)[0].status == "running"
     assert store.recover() == [run_id]
+
+
+def test_recover_summarize_failure_does_not_stop_other_runs(tmp_path):
+    store = RunStore(tmp_path)
+    first = _make_running(store)
+    second = _make_running(store)
+
+    def fail_first(m, r):
+        if m.run_id == first:
+            raise RuntimeError("sentinel-secret-detail")
+        return "ok"
+
+    assert store.recover(fail_first) == [second]
+    assert status(store, first) == "running"
+    assert status(store, second) == "interrupted"
+    assert store.recover(fail_first) == []
+    assert store.recover() == [first]
+
+
+def test_recover_reads_only_active_runs(tmp_path, monkeypatch):
+    store = RunStore(tmp_path)
+    writer = store.create()
+    writer.save_manifest(manifest(writer.run_id, status="completed"))
+    finished = writer.run_id
+    writer.close()
+    (store.path_of(finished) / "results.json").write_text("{corrotto")
+    running = _make_running(store)
+    read = []
+    real_read = store_module._read
+
+    def spy(path, model):
+        read.append(path)
+        return real_read(path, model)
+
+    monkeypatch.setattr("lazypen.store._read", spy)
+    assert store.recover() == [running]
+    assert store.path_of(finished) / "results.json" not in read
+
+
+def test_atomic_write_syncs_directory(tmp_path, monkeypatch):
+    store = RunStore(tmp_path)
+    writer = store.create()
+    synced = []
+    real_fsync = os.fsync
+
+    def spy(fd):
+        synced.append(stat.S_ISDIR(os.fstat(fd).st_mode))
+        return real_fsync(fd)
+
+    monkeypatch.setattr("lazypen.store.os.fsync", spy)
+    writer.save_summary("testo")
+    assert synced == [False, True]
+    writer.close()
+
+
+def test_atomic_write_ignores_directory_sync_refusal(tmp_path, monkeypatch):
+    store = RunStore(tmp_path)
+    writer = store.create()
+    real_fsync = os.fsync
+
+    def refuse_dirs(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError("non supportato")
+        return real_fsync(fd)
+
+    monkeypatch.setattr("lazypen.store.os.fsync", refuse_dirs)
+    writer.save_summary("testo")
+    assert (writer.path / "summary.md").read_text() == "testo"
+    writer.close()
 
 
 def test_run_id_ascii_digits_only(tmp_path):
