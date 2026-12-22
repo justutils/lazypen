@@ -1,9 +1,18 @@
 import pytest
 
+from lazypen import planner
 from lazypen.catalog import get_catalog
 from lazypen.config import ConfigurationError
-from lazypen.models import Environment, PlanningContext, Target, TestDefinition, TestSelection
+from lazypen.models import (
+    Decision,
+    Environment,
+    PlanningContext,
+    Target,
+    TestDefinition,
+    TestSelection,
+)
 from lazypen.planner import build_plan, subject_of
+from lazypen.render import REASONS
 
 
 def context(**patch):
@@ -140,9 +149,6 @@ def test_subject_is_canonical_url(value):
 
 
 def test_ineligible_first_same_origin_item_does_not_hide_second(monkeypatch):
-    from lazypen import planner
-    from lazypen.models import Decision
-
     calls = []
 
     def first_denied(ctx, test):
@@ -212,7 +218,5 @@ def test_duplicate_network_target_planned_once():
 
 
 def test_plan_reasons_have_italian_text():
-    from lazypen.render import REASONS
-
     for reason in ("duplicate_origin", "duplicate_target", "not_selected_for_retest"):
         assert reason in REASONS

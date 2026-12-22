@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from lazypen import compare, engine
+from lazypen.checks import common
+from lazypen.render import REASONS
 from lazypen.report import REASON_TEXT, exit_code, render_summary, render_terminal
 from lazypen.results import (
     CheckResult,
@@ -234,9 +237,6 @@ def _returns(function) -> set[str]:
 
 
 def test_every_check_reason_has_italian_text():
-    from lazypen import compare, engine
-    from lazypen.checks import common
-
     texts = [
         (SRC / name).read_text()
         for name in (
@@ -275,8 +275,6 @@ def test_every_check_reason_has_italian_text():
 
 
 def test_every_plan_reason_has_italian_text():
-    from lazypen.render import REASONS
-
     reasons = _found(
         [
             r'(?<!status, )reason = "([a-z_]+)"',

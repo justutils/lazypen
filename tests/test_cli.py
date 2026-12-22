@@ -3,9 +3,12 @@ import socket
 import stat
 import subprocess
 
+import click
 import pytest
+import typer
 from typer.testing import CliRunner
 
+from lazypen import cli
 from lazypen.cli import app
 
 runner = CliRunner()
@@ -198,11 +201,8 @@ def test_ctrl_c_exits_130(args, target, monkeypatch, tmp_path):
 def test_usage_error_families_pinned():
     # Se Typer rinomina o rimuove la copia privata di Click, questo test deve fallire:
     # altrimenti i messaggi del parser tornerebbero a mostrare gli argomenti grezzi.
-    import click
-    import typer
+    # Import locale: se manca, fallisce questo test e non la raccolta dell'intero modulo.
     from typer._click.exceptions import NoSuchOption, UsageError
-
-    from lazypen import cli
 
     assert cli._TyperUsageError is UsageError
     assert set(cli._USAGE_ERRORS) == {click.UsageError, UsageError}

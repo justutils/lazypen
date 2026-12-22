@@ -1,4 +1,5 @@
 import asyncio
+import gc
 
 import pytest
 from lab import Lab, Reply
@@ -379,8 +380,6 @@ def test_page_cache_error_after_waiters_cancelled_is_not_logged():
         loaded = next(iter(cache._tasks.values()))
         outcome = await loaded
         del loaded, waiter
-        import gc
-
         gc.collect()
         return outcome
 

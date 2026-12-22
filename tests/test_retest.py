@@ -12,7 +12,8 @@ from typer.testing import CliRunner
 from lazypen.checks import CHECKS
 from lazypen.cli import app
 from lazypen.config import load_environment
-from lazypen.results import RunManifest
+from lazypen.models import Target
+from lazypen.results import CheckResult, Finding, RunManifest, RunResults
 from lazypen.store import RunStore
 
 runner = CliRunner()
@@ -450,3 +451,67 @@ def test_example_environment():
     ]
     assert environment.scope.allowed_ports == [8000]
     assert [p.path for p in environment.exposures.extra_paths] == ["/app/telescope"]
+
+
+def _stored_temporary_run(kind, value):
+    """Esecuzione conclusa su un bersaglio temporaneo, con un problema aperto."""
+    target = Target(id="adhoc", kind=kind, value=value)
+    store = RunStore()
+    writer = store.create()
+    try:
+        found = Finding(
+            fingerprint="f1",
+            check_id="http.headers",
+            revision="1",
+            rule="r",
+            subject=target.value,
+            location="header:x",
+            severity="medium",
+            confidence="confirmed",
+            title="T",
+            explanation="E",
+            recommendation="R",
+        )
+        check = CheckResult(
+            check_id="http.headers",
+            revision="1",
+            target_id="adhoc",
+            subject=target.value,
+            status="completed",
+            outcome="finding",
+            findings=[found],
+        )
+        writer.save_results(RunResults(run_id=writer.run_id, checks=[check]))
+        writer.save_manifest(
+            RunManifest(
+                run_id=writer.run_id,
+                status="completed",
+                started_at=datetime.now(UTC),
+                ended_at=datetime.now(UTC),
+                lazypen_version="0",
+                python_version="3",
+                environment={
+                    "id": "adhoc",
+                    "name": "Bersaglio temporaneo",
+                    "targets": [target.model_dump(mode="json")],
+                },
+                environment_path=None,
+                registered=False,
+            )
+        )
+    finally:
+        writer.close()
+    return writer.run_id
+
+
+@pytest.mark.parametrize("kind", ["source", "network"])
+@pytest.mark.parametrize("extra", [[], ["--all"]])
+def test_temporary_source_or_network_has_nothing_to_run(kind, extra, tmp_path, data_home):
+    value = str(tmp_path) if kind == "source" else "127.0.0.1"
+    run_id = _stored_temporary_run(kind, value)
+    before = run_ids(data_home)
+    result = invoke("retest", run_id, *extra)
+    assert result.exit_code == 2, result.output
+    assert "Nessun controllo eseguibile" in result.stderr
+    assert "Traceback" not in result.output
+    assert run_ids(data_home) == before
