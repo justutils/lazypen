@@ -375,3 +375,126 @@ def test_cancel_during_shared_page_request(tmp_path):
     for check_id in ("http.cookies", "http.cors", "http.headers"):
         assert (checks[check_id].status, checks[check_id].reason) == ("cancelled", "cancelled")
     assert elapsed < 2
+
+
+def test_check_cancelled_on_its_own_settles_only_that_job(tmp_path):
+    async def self_cancelled(ctx):
+        raise asyncio.CancelledError
+
+    outcome = run(
+        context(),
+        RunStore(tmp_path),
+        checks={"fake.a": ok, "fake.b": self_cancelled, "fake.c": ok},
+    )
+    assert outcome.manifest.status == "completed"
+    assert [(c.check_id, c.status, c.outcome, c.reason) for c in outcome.results.checks] == [
+        ("fake.a", "completed", "no_finding", None),
+        ("fake.b", "cancelled", "inconclusive", "cancelled"),
+        ("fake.c", "completed", "no_finding", None),
+    ]
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [{"status": "skipped"}, {"status": "cancelled"}, {"revision": "99"}],
+)
+def test_invalid_check_result_is_internal_error(tmp_path, patch):
+    async def wrong(ctx):
+        return result(ctx).model_copy(update=patch)
+
+    catalog = (definition("fake.a"),)
+    outcome = run(context(), RunStore(tmp_path), catalog, checks={"fake.a": wrong})
+    [check] = outcome.results.checks
+    assert (check.status, check.reason, check.revision) == ("failed", "internal_error", "1")
+
+
+def test_summarize_failure_still_finishes_manifest(tmp_path):
+    store = RunStore(tmp_path)
+
+    def broken(manifest, results):
+        raise RuntimeError("sentinel-secret-detail")
+
+    outcome = run(
+        context(), store, checks={"fake.a": ok, "fake.b": ok, "fake.c": ok}, summarize=broken
+    )
+    manifest, _ = store.load(outcome.manifest.run_id)
+    assert manifest.status == "completed" and manifest.ended_at is not None
+    summary = (outcome.path / "summary.md").read_text()
+    assert "Riepilogo non disponibile" in summary
+    assert b"sentinel" not in run_files(outcome.path)
+    assert b"summary_failed" in (outcome.path / "events.jsonl").read_bytes()
+    assert store.recover() == []
+
+
+@pytest.mark.parametrize("status", ["eligible", "excluded"])
+def test_plan_with_unknown_target_rejected(tmp_path, status):
+    ctx = context()
+    plan = build_plan(ctx, CATALOG)
+    items = [plan.items[0].model_copy(update={"target_id": "ghost", "status": status})]
+    items += plan.items[1:]
+    with pytest.raises(ValueError):
+        run(
+            ctx,
+            RunStore(tmp_path / "data"),
+            plan=plan.model_copy(update={"items": items}),
+            checks={"fake.a": ok, "fake.b": ok, "fake.c": ok},
+        )
+    assert not (tmp_path / "data").exists()
+
+
+def two_targets_same_origin() -> PlanningContext:
+    environment = Environment(
+        id="lab",
+        name="Lab",
+        targets=[
+            Target(id="t1", kind="url", value=URL),
+            Target(id="t2", kind="url", value=URL + "api"),
+        ],
+        scope=Scope(allowed_hosts=["127.0.0.1"], allowed_ports=[8000]),
+        limits=FAST,
+    )
+    return PlanningContext(environment=environment, registered=False)
+
+
+def test_duplicate_origin_pair_is_compared_not_excluded(tmp_path):
+    # Il secondo bersaglio è duplicate_origin: la coppia è eseguita dal primo, quindi il
+    # problema precedente si confronta normalmente invece di risultare "escluso".
+    catalog = (definition("fake.a", per="origin"),)
+    ctx = two_targets_same_origin()
+    plan = build_plan(ctx, catalog)
+    assert [i.reason for i in plan.items] == ["allowed", "duplicate_origin"]
+    previous = previous_run()
+    origin = URL.rstrip("/")
+    old = previous.checks[0]
+    finding = old.findings[0].model_copy(update={"subject": origin})
+    previous = previous.model_copy(
+        update={"checks": [old.model_copy(update={"subject": origin, "findings": [finding]})]}
+    )
+
+    async def verified(ctx):
+        return result(ctx, verified=["header:x"])
+
+    outcome = run(ctx, RunStore(tmp_path), catalog, checks={"fake.a": verified}, previous=previous)
+    assert [(c.state, c.reason) for c in outcome.results.changes] == [("not_detected", None)]
+
+
+def test_not_selected_for_retest_pair_is_not_excluded(tmp_path):
+    # Un controllo non scelto per il retest non rende "escluso" un problema: resta
+    # non verificabile perché non eseguito.
+    ctx = context()
+    plan = build_plan(ctx, CATALOG)
+    items = [
+        i.model_copy(update={"status": "excluded", "reason": "not_selected_for_retest"})
+        if i.test_id == "fake.a"
+        else i
+        for i in plan.items
+    ]
+    outcome = run(
+        ctx,
+        RunStore(tmp_path),
+        plan=plan.model_copy(update={"items": items}),
+        checks={"fake.b": ok, "fake.c": ok},
+        previous=previous_run(),
+    )
+    [change] = outcome.results.changes
+    assert (change.state, change.reason) == ("unverifiable", "not_executed")

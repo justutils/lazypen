@@ -49,33 +49,43 @@ class _Job:
     subject: str
 
 
-def _jobs(plan: Plan, context: PlanningContext, catalog: tuple[TestDefinition, ...]) -> list[_Job]:
-    targets = {t.id: t for t in context.environment.targets}
-    definitions = {d.id: d for d in catalog}
+@dataclass(frozen=True)
+class _Index:
+    """Bersagli e definizioni del piano, verificati una sola volta."""
+
+    targets: dict[str, Target]
+    definitions: dict[str, TestDefinition]
+
+
+def _index(plan: Plan, context: PlanningContext, catalog: tuple[TestDefinition, ...]) -> _Index:
+    index = _Index(
+        targets={t.id: t for t in context.environment.targets},
+        definitions={d.id: d for d in catalog},
+    )
+    for item in plan.items:
+        missing_definition = item.status == "eligible" and item.test_id not in index.definitions
+        if item.target_id not in index.targets or missing_definition:
+            raise ValueError("Piano non coerente con ambiente o catalogo")
+    return index
+
+
+def _jobs(plan: Plan, index: _Index) -> list[_Job]:
     jobs = []
     for item in plan.items:
         if item.status != "eligible":
             continue
-        target = targets.get(item.target_id)
-        definition = definitions.get(item.test_id)
-        if target is None or definition is None:
-            raise ValueError("Piano non coerente con ambiente o catalogo")
+        target = index.targets[item.target_id]
+        definition = index.definitions[item.test_id]
         jobs.append(_Job(item, target, definition, subject_of(definition, target)))
     return jobs
 
 
-def _excluded(
-    plan: Plan, context: PlanningContext, catalog: tuple[TestDefinition, ...]
-) -> set[tuple[str, str]]:
-    targets = {t.id: t for t in context.environment.targets}
-    definitions = {d.id: d for d in catalog}
+def _excluded(plan: Plan, index: _Index) -> set[tuple[str, str]]:
     eligible: set[tuple[str, str]] = set()
     excluded: set[tuple[str, str]] = set()
     for item in plan.items:
-        target = targets.get(item.target_id)
-        if target is None:
-            continue
-        pair = (item.test_id, subject_of(definitions.get(item.test_id), target))
+        target = index.targets[item.target_id]
+        pair = (item.test_id, subject_of(index.definitions.get(item.test_id), target))
         if item.status == "eligible":
             eligible.add(pair)
         elif item.reason not in _STILL_COMPARED:
@@ -93,6 +103,14 @@ def _closed(job: _Job, status: str, reason: str) -> CheckResult:
         status=status,
         outcome="inconclusive",
         reason=reason,
+    )
+
+
+def _fallback_summary(manifest: RunManifest) -> str:
+    return (
+        f"# Esecuzione {manifest.run_id}\n\n"
+        "Riepilogo non disponibile: errore interno durante la generazione. "
+        "I risultati sono salvati in results.json.\n"
     )
 
 
@@ -164,11 +182,13 @@ class _Run:
         except Exception:
             # Il testo dell'eccezione può contenere dati del bersaglio: non si conserva.
             return _closed(job, "failed", "internal_error")
-        if not isinstance(result, CheckResult) or (
-            result.check_id,
-            result.target_id,
-            result.subject,
-        ) != (job.definition.id, job.item.target_id, job.subject):
+        if (
+            not isinstance(result, CheckResult)
+            or (result.check_id, result.target_id, result.subject)
+            != (job.definition.id, job.item.target_id, job.subject)
+            or result.status not in ("completed", "failed")
+            or result.revision != job.definition.revision
+        ):
             return _closed(job, "failed", "internal_error")
         return result
 
@@ -207,7 +227,12 @@ class _Run:
             while pending:
                 done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
                 for task in sorted(done, key=index.__getitem__):
-                    self._settle(index[task], task.result())
+                    i = index[task]
+                    # Un controllo annullato da sé chiude solo il proprio lavoro, non l'esecuzione.
+                    if task.cancelled():
+                        self._settle(i, _closed(self.jobs[i], "cancelled", "cancelled"))
+                    else:
+                        self._settle(i, task.result())
                 self.writer.save_results(self.results())
         except asyncio.CancelledError:
             current = asyncio.current_task()
@@ -239,10 +264,11 @@ async def execute(
     progress: Callable[[str], None] = lambda message: None,
     summarize: Callable[[RunManifest, RunResults], str],
 ) -> RunOutcome:
-    jobs = _jobs(plan, context, catalog)
+    index = _index(plan, context, catalog)
+    jobs = _jobs(plan, index)
     if not jobs:
         raise NothingToRun
-    excluded = _excluded(plan, context, catalog)
+    excluded = _excluded(plan, index)
     env = context.environment
 
     writer = store.create()
@@ -283,7 +309,13 @@ async def execute(
             )
             results = run.results()
             writer.save_results(results)
-            writer.save_summary(summarize(manifest, results))
+            try:
+                summary = summarize(manifest, results)
+            except Exception:
+                # Il manifest non deve restare "running": riepilogo minimo, senza testo d'errore.
+                writer.event("summary_failed")
+                summary = _fallback_summary(manifest)
+            writer.save_summary(summary)
             writer.save_manifest(manifest)
             writer.event("run_finished", status=status, requests=client.requests_sent)
             progress("Esecuzione annullata" if status == "cancelled" else "Esecuzione conclusa")
