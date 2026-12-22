@@ -25,6 +25,13 @@ class PageCache:
             raise outcome
         return outcome
 
+    async def close(self) -> None:
+        """Annulla i caricamenti ancora in corso e li attende."""
+        pending = [task for task in self._tasks.values() if not task.done()]
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+
     @staticmethod
     async def _load(client: ScopedClient, url: str) -> Exchange | RequestFailure:
         try:
