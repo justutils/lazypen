@@ -31,8 +31,8 @@ uv run lazypen retest <ID>
 uv run lazypen retest <ID> --all --env examples/webapp.yaml
 ```
 
-`retest ID` ripete i controlli che avevano problemi aperti (`--all`: tutti quelli
-eseguiti) con i permessi del file ambiente attuale e confronta i risultati: un
+`retest ID` ripete i controlli che avevano problemi aperti (`--all`: anche tutti
+quelli eseguiti) con i permessi del file ambiente attuale e confronta i risultati: un
 problema è «non più rilevato» solo se il controllo è stato completato e ha
 verificato quella posizione. Errori, timeout e risposte 5xx/429 lo lasciano aperto.
 

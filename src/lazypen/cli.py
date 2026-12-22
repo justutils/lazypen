@@ -325,7 +325,7 @@ def retest(
         Path | None, typer.Option("--env", help="File ambiente, se spostato o rinominato")
     ] = None,
     all_checks: Annotated[
-        bool, typer.Option("--all", help="Ripete tutti i controlli eseguiti")
+        bool, typer.Option("--all", help="Ripete anche tutti i controlli eseguiti")
     ] = False,
     json_output: Annotated[bool, typer.Option("--json")] = False,
 ):
