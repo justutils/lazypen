@@ -65,6 +65,25 @@ def test_invalid_extra_paths(path):
         ExtraPath(path=path, kind="telescope")
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/a\x7fb",
+        "/a\x85b",
+        "/a\u200bb",
+        "/a/./b",
+        "/a/.",
+        "/%2e%2e/b",
+        "/a/%2E/b",
+        "/a/.%2e/b",
+        "/a%2Eb",
+    ],
+)
+def test_extra_path_rejects_controls_and_dot_segments(path):
+    with pytest.raises(ValidationError):
+        ExtraPath(path=path, kind="telescope")
+
+
 def test_valid_extra_path_and_limits():
     assert ExtraPath(path="/telescope", kind="telescope").path == "/telescope"
     with pytest.raises(ValidationError):

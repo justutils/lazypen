@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+import unicodedata
 from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit, urlunsplit
@@ -164,8 +165,13 @@ class ExtraPath(Model):
         if (
             not value.startswith("/")
             or value.startswith("//")
-            or any(c.isspace() or ord(c) < 32 or c in "?#\\" for c in value)
-            or ".." in value.split("/")
+            or any(
+                c.isspace() or unicodedata.category(c).startswith("C") or c in "?#\\"
+                for c in value
+            )
+            or {".", ".."} & set(value.split("/"))
+            # Segmenti punto codificati (%2e) verrebbero normalizzati dal server.
+            or "%2e" in value.lower()
         ):
             raise ValueError("Percorso non valido")
         return value

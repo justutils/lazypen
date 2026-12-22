@@ -140,3 +140,11 @@ def test_invalid_exposure_path_message_hides_value(tmp_path):
         load_environment(write(tmp_path, data))
     assert "sentinel-secret" not in str(exc.value)
     assert "exposures.extra_paths.0.path" in str(exc.value)
+
+
+def test_duplicate_extra_path_rejected(tmp_path):
+    extra = [{"path": "/docs", "kind": "swagger"}, {"path": "/docs", "kind": "telescope"}]
+    data = base() | {"exposures": {"extra_paths": extra}}
+    with pytest.raises(ConfigurationError) as exc:
+        load_environment(write(tmp_path, data))
+    assert "exposures.extra_paths" in str(exc.value)

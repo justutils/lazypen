@@ -42,7 +42,8 @@ def build_plan(
             raise ConfigurationError("Un bersaglio è fuori dall'ambito autorizzato")
 
     items = []
-    seen_origins = set()
+    # Coppie (controllo, soggetto) già idonee: lo stesso soggetto non si esegue due volte.
+    seen: set[tuple[str, str]] = set()
     for target in env.targets:
         for test in sorted(catalog, key=lambda t: t.id):
             selected = (
@@ -71,12 +72,12 @@ def build_plan(
                     reason = decision.reason
                 elif not test.implemented:
                     status, reason = "unavailable", "not_implemented"
-                elif test.per == "origin" and (test.id, origin_of(target.value)) in seen_origins:
-                    reason = "duplicate_origin"
+                elif (test.id, subject_of(test, target)) in seen:
+                    by_origin = target.kind == "url" and test.per == "origin"
+                    reason = "duplicate_origin" if by_origin else "duplicate_target"
                 else:
                     status, reason = "eligible", "allowed"
-                    if test.per == "origin":
-                        seen_origins.add((test.id, origin_of(target.value)))
+                    seen.add((test.id, subject_of(test, target)))
             items.append(PlanItem(
                 target_id=target.id, test_id=test.id, revision=test.revision,
                 status=status, reason=reason, effects=test.effects, warnings=warnings,

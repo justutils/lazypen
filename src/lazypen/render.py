@@ -15,6 +15,8 @@ REASONS = {
     "permission_denied": "Permesso specifico mancante",
     "unknown_effect": "Effetto sconosciuto o non dichiarato",
     "duplicate_origin": "Già verificato per la stessa origine",
+    "duplicate_target": "Già verificato per un bersaglio equivalente",
+    "not_selected_for_retest": "Non richiesto per questa nuova verifica",
     "out_of_scope": "Bersaglio fuori ambito",
 }
 STATUSES = {

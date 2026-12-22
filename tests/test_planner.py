@@ -137,3 +137,82 @@ def test_subject_is_canonical_url(value):
     target = Target(id="web", kind="url", value=value)
     assert subject_of(definitions["http.headers"], target) == "https://x.test/"
     assert subject_of(definitions["http.exposures"], target) == "https://x.test"
+
+
+def test_ineligible_first_same_origin_item_does_not_hide_second(monkeypatch):
+    from lazypen import planner
+    from lazypen.models import Decision
+
+    calls = []
+
+    def first_denied(ctx, test):
+        calls.append(test.id)
+        allowed = len(calls) > 1
+        return Decision(allowed=allowed, reason="allowed" if allowed else "permission_denied")
+
+    monkeypatch.setattr(planner, "evaluate_effects", first_denied)
+    plan = build_plan(origin_context(), synthetic(per="origin"))
+    assert [(i.target_id, i.status, i.reason) for i in plan.items] == [
+        ("root", "excluded", "permission_denied"),
+        ("api", "eligible", "allowed"),
+    ]
+
+
+def test_different_port_or_scheme_not_deduplicated():
+    ctx = context(
+        targets=[
+            {"id": "a", "kind": "url", "value": "http://127.0.0.1:8000"},
+            {"id": "b", "kind": "url", "value": "http://127.0.0.1:8001"},
+            {"id": "c", "kind": "url", "value": "https://127.0.0.1:8000"},
+        ],
+        scope={"allowed_hosts": ["127.0.0.1"], "allowed_ports": [8000, 8001]},
+    )
+    plan = build_plan(ctx, synthetic(per="origin"))
+    assert [i.status for i in plan.items] == ["eligible"] * 3
+
+
+def test_origin_dedupe_only_for_url_targets():
+    ctx = context(
+        targets=[
+            {"id": "a", "kind": "network", "value": "127.0.0.1"},
+            {"id": "b", "kind": "network", "value": "127.0.0.2"},
+        ],
+        scope={"allowed_hosts": ["127.0.0.1", "127.0.0.2"]},
+    )
+    plan = build_plan(ctx, synthetic(per="origin", target_kinds=["network"]))
+    assert [(i.status, i.reason) for i in plan.items] == [("eligible", "allowed")] * 2
+
+
+@pytest.mark.parametrize("per", ["target", "origin"])
+def test_equivalent_url_targets_planned_once(per):
+    ctx = context(
+        targets=[
+            {"id": "a", "kind": "url", "value": "http://127.0.0.1:8000"},
+            {"id": "b", "kind": "url", "value": "HTTP://127.0.0.1:8000/"},
+        ],
+        scope={"allowed_hosts": ["127.0.0.1"], "allowed_ports": [8000]},
+    )
+    plan = build_plan(ctx, synthetic(per=per))
+    reason = "duplicate_origin" if per == "origin" else "duplicate_target"
+    assert [(i.target_id, i.status, i.reason) for i in plan.items] == [
+        ("a", "eligible", "allowed"), ("b", "excluded", reason),
+    ]
+
+
+def test_duplicate_network_target_planned_once():
+    ctx = context(
+        targets=[
+            {"id": "a", "kind": "network", "value": "127.0.0.1"},
+            {"id": "b", "kind": "network", "value": "127.0.0.1"},
+        ],
+        scope={"allowed_hosts": ["127.0.0.1"]},
+    )
+    plan = build_plan(ctx, synthetic(target_kinds=["network"]))
+    assert [i.reason for i in plan.items] == ["allowed", "duplicate_target"]
+
+
+def test_plan_reasons_have_italian_text():
+    from lazypen.render import REASONS
+
+    for reason in ("duplicate_origin", "duplicate_target", "not_selected_for_retest"):
+        assert reason in REASONS

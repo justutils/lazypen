@@ -8,7 +8,7 @@ from lazypen.models import (
     Target,
     TestDefinition,
 )
-from lazypen.policy import evaluate_effects, validate_target_scope
+from lazypen.policy import evaluate_effects, validate_target_scope, validate_url_scope
 
 
 def context(registered=True, enabled=False, permissions=None):
@@ -81,8 +81,6 @@ def test_local_source_needs_no_network_scope(tmp_path):
 
 
 def test_zero_port_not_defaulted():
-    from lazypen.models import Scope
-    from lazypen.policy import validate_url_scope
     scope = Scope(allowed_hosts=["app.test"], allowed_ports=[80])
     assert not validate_url_scope("http://app.test:0/", scope).allowed
     assert validate_url_scope("http://app.test/", scope).allowed

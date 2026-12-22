@@ -21,7 +21,7 @@ from lazypen.results import CheckResult, RunManifest, RunResults
 from lazypen.store import RunStore, RunWriter
 
 # Motivi di esclusione che non rendono il problema "escluso" nel confronto.
-_STILL_COMPARED = {"duplicate_origin", "not_selected_for_retest"}
+_STILL_COMPARED = {"duplicate_origin", "duplicate_target", "not_selected_for_retest"}
 _STATUS_TEXT = {
     "completed": "completato",
     "failed": "fallito",
