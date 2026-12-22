@@ -17,24 +17,30 @@ from lazypen.models import Environment, PlanningContext, Scope, Target, TestSele
 from lazypen.planner import build_plan
 from lazypen.render import render_plan
 
+_SAFE_USAGE_MESSAGE = "Parametri non validi. Usa --help per la sintassi."
+# Le versioni recenti di Typer includono una copia propria di Click con eccezioni distinte.
+try:
+    from typer._click.exceptions import UsageError as _TyperUsageError
+except ImportError:
+    _USAGE_ERRORS: tuple[type[Exception], ...] = (click.UsageError,)
+else:
+    _USAGE_ERRORS = (click.UsageError, _TyperUsageError)
+
+
 class _SafeErrorsGroup(TyperGroup):
     """Non ristampare argomenti non validati nei messaggi del parser."""
 
     def parse_args(self, ctx, args):
         try:
             return super().parse_args(ctx, args)
-        except click.UsageError:
-            raise click.UsageError(
-                "Parametri non validi. Usa --help per la sintassi.", ctx=ctx
-            ) from None
+        except _USAGE_ERRORS as exc:
+            raise type(exc)(_SAFE_USAGE_MESSAGE, ctx=ctx) from None
 
     def invoke(self, ctx):
         try:
             return super().invoke(ctx)
-        except click.UsageError:
-            raise click.UsageError(
-                "Parametri non validi. Usa --help per la sintassi.", ctx=ctx
-            ) from None
+        except _USAGE_ERRORS as exc:
+            raise type(exc)(_SAFE_USAGE_MESSAGE, ctx=ctx) from None
 
 
 app = typer.Typer(
@@ -80,7 +86,9 @@ def _temporary_context(kind: str, value: str) -> PlanningContext:
     else:
         scope = Scope()
     return PlanningContext(
-        environment=Environment(id="adhoc", name="Bersaglio temporaneo", targets=[target], scope=scope),
+        environment=Environment(
+            id="adhoc", name="Bersaglio temporaneo", targets=[target], scope=scope
+        ),
         registered=False,
     )
 
@@ -110,7 +118,9 @@ def plan(
     """Genera un piano motivato; non invia richieste né esegue scanner."""
     try:
         if sum(value is not None for value in (env, url, source, network)) != 1:
-            raise ConfigurationError("Specificare una sola origine: --env, --url, --source o --network")
+            raise ConfigurationError(
+                "Specificare una sola origine: --env, --url, --source o --network"
+            )
         if env is not None:
             context = PlanningContext(environment=load_environment(env), registered=True)
         elif url is not None:
@@ -142,5 +152,8 @@ def plan(
         typer.echo("Configurazione o bersaglio non valido; verifica i parametri.", err=True)
         raise typer.Exit(2) from None
     except OSError:
-        typer.echo("Impossibile leggere o scrivere il file richiesto; verifica percorso e permessi.", err=True)
+        typer.echo(
+            "Impossibile leggere o scrivere il file richiesto; verifica percorso e permessi.",
+            err=True,
+        )
         raise typer.Exit(1) from None

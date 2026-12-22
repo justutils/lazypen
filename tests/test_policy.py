@@ -1,7 +1,12 @@
 import pytest
 
 from lazypen.models import (
-    Environment, Permissions, PlanningContext, Scope, Target, TestDefinition,
+    Environment,
+    Permissions,
+    PlanningContext,
+    Scope,
+    Target,
+    TestDefinition,
 )
 from lazypen.policy import evaluate_effects, validate_target_scope
 

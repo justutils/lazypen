@@ -70,7 +70,9 @@ def load_environment(path: Path) -> Environment:
                 if isinstance(value, str):
                     target["value"] = str((path.resolve().parent / value).resolve())
         return Environment.model_validate(data)
+    except ConfigurationError:
+        raise
     except ValidationError as exc:
         raise ConfigurationError(validation_message(exc)) from None
-    except (yaml.YAMLError, UnicodeError, RecursionError, OSError, TypeError):
+    except (yaml.YAMLError, UnicodeError, RecursionError, OSError, TypeError, ValueError):
         raise ConfigurationError("Documento YAML non valido") from None

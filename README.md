@@ -24,18 +24,7 @@ non disponibili finché gli adattatori non saranno implementati.
 Installazione come comando utente: `uv tool install .`, poi
 `uv tool update-shell` se necessario. Nessun sudo richiesto.
 
-Nota sulla verifica iniziale: PyPI non era raggiungibile dall'ambiente di sviluppo.
-I test e la build sono stati eseguiti con dipendenze locali in `.venv-local`;
-`uv sync`, generazione di `uv.lock` e controlli Ruff devono ancora essere verificati
-con accesso alle dipendenze. Non è incluso un lockfile non verificato.
-
-Nella cartella già preparata, l'avvio locale verificato è:
-
-```bash
-.venv-local/bin/lazypen --help
-```
-
-Questo ambiente locale non fa parte del repository e non va copiato su altri computer.
+Sviluppo: `uv sync`, poi `uv run pytest` e `uv run ruff check`.
 
 ## Direzione tecnica
 

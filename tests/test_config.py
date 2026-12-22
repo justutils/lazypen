@@ -1,4 +1,3 @@
-from pathlib import Path
 
 import pytest
 import yaml
@@ -117,3 +116,12 @@ def test_duplicate_selections_rejected(tmp_path):
     data = base() | {"tests": {"include_tests": ["http.headers", "http.headers"]}}
     with pytest.raises(ConfigurationError):
         load_environment(write(tmp_path, data))
+
+
+def test_malformed_date_is_configuration_error(tmp_path):
+    path = tmp_path / "env.yaml"
+    path.write_text("name: 2026-99-99\n")
+    with pytest.raises(ConfigurationError) as error:
+        load_environment(path)
+    assert str(error.value) == "Documento YAML non valido"
+    assert error.value.__suppress_context__

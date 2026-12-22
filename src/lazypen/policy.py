@@ -4,7 +4,12 @@ import ipaddress
 from urllib.parse import urlsplit
 
 from lazypen.models import (
-    Decision, Permissions, PlanningContext, Scope, Target, TestDefinition,
+    Decision,
+    Permissions,
+    PlanningContext,
+    Scope,
+    Target,
+    TestDefinition,
 )
 
 

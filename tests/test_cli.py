@@ -86,7 +86,11 @@ def test_single_test_selection():
 def test_group_and_configured_exclusions(tmp_path):
     path = tmp_path / "env.yaml"
     text = open("examples/development.yaml").read()
-    path.write_text(text.replace("profile: application", "profile: application\n  exclude_tests: [http.headers]"))
+    path.write_text(
+        text.replace(
+            "profile: application", "profile: application\n  exclude_tests: [http.headers]"
+        )
+    )
     result = runner.invoke(app, ["plan", "--env", str(path), "--group", "http", "--json"])
     assert result.exit_code == 0, result.output
     items = json.loads(result.stdout)["items"]
