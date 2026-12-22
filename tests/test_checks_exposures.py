@@ -237,3 +237,26 @@ def test_non_200_canary_never_suppresses():
     with Lab({"/.env": ENV}, default=Reply(404, [TEXT], ENV.body)) as lab:
         result = run(lab)
     assert by_rule(result)["env_exposed"].confidence == "confirmed"
+
+
+def test_in_scope_redirect_to_other_panel_shows_destination():
+    routes = {
+        "/horizon": Reply(302, [("Location", "/admin/horizon?next=sentinel-query")]),
+        "/admin/horizon": HORIZON,
+    }
+    with Lab(routes) as lab:
+        result = run(lab)
+    finding = by_rule(result)["horizon_exposed"]
+    assert finding.location == "path:/horizon"
+    assert finding.final_url.endswith("/admin/horizon")
+    assert finding.evidence == {"path": "/horizon", "redirected_to": "/admin/horizon"}
+    assert "reindirizzat" in finding.explanation and "/admin/horizon" in finding.explanation
+    assert "sentinel" not in result.model_dump_json()
+
+
+def test_no_redirect_keeps_plain_evidence():
+    with Lab({"/horizon": HORIZON}) as lab:
+        result = run(lab)
+    finding = by_rule(result)["horizon_exposed"]
+    assert finding.evidence == {"path": "/horizon"}
+    assert "reindirizzat" not in finding.explanation

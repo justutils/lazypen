@@ -1,10 +1,12 @@
 """Header di sicurezza, attributi dei cookie e CORS."""
 
 import ipaddress
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 
 from lazypen.checks.common import Builder, Rule, gap_reason, is_html
+from lazypen.checks.context import CheckContext
 from lazypen.results import CheckResult, Gap, clean_text
 from lazypen.urls import parse_url
 
@@ -121,16 +123,20 @@ def _is_ip(host: str) -> bool:
     return True
 
 
+# Sorgenti che ammettono qualsiasi origine: `*`, solo schema (`https:`) o `schema://*`.
+_ANY_ORIGIN = re.compile(r"\*|[a-z][a-z0-9+.-]*:(?://\*)?", re.I)
+
+
 def _frame_ancestors_protects(policy: str) -> bool:
-    """Vero se la policy ha frame-ancestors senza `*`, che consentirebbe ogni origine."""
+    """Vero se la policy ha frame-ancestors senza sorgenti che consentono ogni origine."""
     for directive in policy.split(";"):
         tokens = directive.split()
         if tokens and tokens[0].lower() == "frame-ancestors":
-            return "*" not in tokens[1:]
+            return not any(_ANY_ORIGIN.fullmatch(token) for token in tokens[1:])
     return False
 
 
-async def check_headers(ctx) -> CheckResult:
+async def check_headers(ctx: CheckContext) -> CheckResult:
     exchange = await ctx.pages.get(ctx.client, ctx.subject)
     final = exchange.final
     out = Builder(ctx, final, RULES)
@@ -220,17 +226,19 @@ def _expired(value: str) -> bool:
     return when <= datetime.now(UTC)
 
 
+_MAX_AGE = re.compile(r"-?[0-9]+")
+
+
 def _deleted(attributes: dict[str, str]) -> bool:
-    # Max-Age prevale su Expires (RFC 6265); una data non valida non è una cancellazione.
-    if "max-age" in attributes:
-        try:
-            return int(attributes["max-age"]) <= 0
-        except ValueError:
-            return False
+    # Max-Age valido prevale su Expires; uno non valido si ignora (RFC 6265 §5.2.2).
+    # Una data non valida non è una cancellazione.
+    max_age = attributes.get("max-age", "")
+    if max_age.isascii() and _MAX_AGE.fullmatch(max_age):
+        return int(max_age) <= 0
     return "expires" in attributes and _expired(attributes["expires"])
 
 
-async def check_cookies(ctx) -> CheckResult:
+async def check_cookies(ctx: CheckContext) -> CheckResult:
     exchange = await ctx.pages.get(ctx.client, ctx.subject)
     out = Builder(ctx, exchange.final, RULES)
     reason = gap_reason(exchange)
@@ -261,7 +269,7 @@ async def check_cookies(ctx) -> CheckResult:
     return out.result()
 
 
-async def check_cors(ctx) -> CheckResult:
+async def check_cors(ctx: CheckContext) -> CheckResult:
     exchange = await ctx.client.fetch(ctx.subject, headers={"Origin": CORS_ORIGIN})
     final = exchange.final
     out = Builder(ctx, final, RULES)

@@ -5,15 +5,12 @@ import json
 import re
 import secrets
 from collections.abc import Callable
-from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from lazypen.checks.common import Builder, Rule, gap_reason, is_html
+from lazypen.checks.context import CheckContext
 from lazypen.net import Exchange, RequestFailure, Response
-from lazypen.results import CheckResult, Gap
-
-if TYPE_CHECKING:
-    from lazypen.checks import CheckContext
+from lazypen.results import CheckResult, Gap, clean_text
 
 SMALL_BODY = 4096
 LARGE_BODY = 1_048_576
@@ -125,14 +122,14 @@ def _encoded(response: Response) -> bool:
     return any(v not in ("", "identity") for v in values)
 
 
-async def _probe(ctx, path: str, max_body: int) -> Exchange | RequestFailure:
+async def _probe(ctx: CheckContext, path: str, max_body: int) -> Exchange | RequestFailure:
     try:
         return await ctx.client.fetch(ctx.subject + path, max_body=max_body)
     except RequestFailure as failure:
         return failure
 
 
-async def check_exposures(ctx: "CheckContext") -> CheckResult:
+async def check_exposures(ctx: CheckContext) -> CheckResult:
     paths = [(p, rule, size) for p, rule, size in INITIAL]
     known = {p.rstrip("/") or "/" for p, _, _ in paths}
     for extra in ctx.exposures.extra_paths:
@@ -189,7 +186,15 @@ async def check_exposures(ctx: "CheckContext") -> CheckResult:
         ):
             notes.append(f"{path}: risposta 200 con contenuto non riconosciuto")
             continue
-        out.add(rule, location, {"path": path}, response=final, confidence=confidence)
+        evidence = {"path": path}
+        detail = ""
+        destination = urlsplit(final.url).path or "/"
+        if len(outcome.hops) > 1 and not _same_path(destination, path):
+            # La posizione resta quella richiesta; l'evidenza mostra dove porta il redirect.
+            destination = clean_text(destination)
+            evidence["redirected_to"] = destination
+            detail = f" La richiesta a {path} è stata reindirizzata a {destination}."
+        out.add(rule, location, evidence, response=final, confidence=confidence, detail=detail)
 
     if budget:
         return out.result("failed", "budget_exhausted", notes)

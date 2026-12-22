@@ -115,6 +115,13 @@ def test_hardened_https(server_tls):
         ("frame-ancestors 'self' https://app.test", True),
         ("frame-ancestors *", False),
         ("default-src 'self'; frame-ancestors https://app.test *", False),
+        ("frame-ancestors https:", False),
+        ("frame-ancestors HTTP:", False),
+        ("frame-ancestors data:", False),
+        ("frame-ancestors https://*", False),
+        ("frame-ancestors 'self' http://*", False),
+        ("frame-ancestors https://*.app.test", True),
+        ("frame-ancestors https://app.test:*", True),
     ],
 )
 def test_frame_ancestors_wildcard_is_not_protection(policy, protected):
@@ -319,3 +326,64 @@ def test_cookie_samesite_none_secure_ok(server_tls):
     cookie = "a=1; HttpOnly; Secure; SameSite=None"
     with Lab({"/": Reply(200, [("Set-Cookie", cookie)])}, tls=server_tls) as lab:
         assert one(lab, "http.cookies", host="app.test").findings == []
+
+
+def test_cookie_invalid_max_age_falls_back_to_expires():
+    # RFC 6265 §5.2.2: un Max-Age non valido si ignora e vale Expires.
+    cookies = [
+        ("Set-Cookie", "gone=; Max-Age=abc; Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
+        ("Set-Cookie", "gone2=; Max-Age=; Expires=Thu, 01 Jan 1970 00:00:00 GMT"),
+        ("Set-Cookie", "neg=; Max-Age=-1"),
+        ("Set-Cookie", "kept=1; Max-Age=1.5"),
+    ]
+    with Lab({"/": Reply(200, cookies)}) as lab:
+        result = one(lab, "http.cookies")
+    assert {f.location for f in result.findings} == {"cookie:kept"}
+
+
+def test_page_cache_unexpected_error_is_internal_error():
+    class Broken:
+        async def fetch(self, url):
+            raise RuntimeError("sentinel-secret-detail")
+
+    async def main():
+        cache = PageCache()
+        with pytest.raises(RequestFailure) as raised:
+            await cache.get(Broken(), "http://127.0.0.1:1/")
+        return raised.value
+
+    failure = asyncio.run(main())
+    assert failure.reason == "internal_error"
+    assert "sentinel" not in str(failure)
+
+
+def test_page_cache_error_after_waiters_cancelled_is_not_logged():
+    errors = []
+
+    class Broken:
+        def __init__(self):
+            self.release = asyncio.Event()
+
+        async def fetch(self, url):
+            await self.release.wait()
+            raise RuntimeError("sentinel-secret-detail")
+
+    async def main():
+        asyncio.get_running_loop().set_exception_handler(lambda loop, ctx: errors.append(ctx))
+        client, cache = Broken(), PageCache()
+        waiter = asyncio.ensure_future(cache.get(client, "http://127.0.0.1:1/"))
+        await asyncio.sleep(0)
+        waiter.cancel()
+        await asyncio.gather(waiter, return_exceptions=True)
+        client.release.set()
+        loaded = next(iter(cache._tasks.values()))
+        outcome = await loaded
+        del loaded, waiter
+        import gc
+
+        gc.collect()
+        return outcome
+
+    outcome = asyncio.run(main())
+    assert isinstance(outcome, RequestFailure) and outcome.reason == "internal_error"
+    assert errors == []

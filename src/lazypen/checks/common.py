@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from lazypen.checks.context import CheckContext
 from lazypen.net import Exchange, Response
 from lazypen.results import CheckResult, Finding, Gap, fingerprint
 
@@ -18,7 +19,7 @@ class Rule:
 
 
 class Builder:
-    def __init__(self, ctx, final: Response | None, rules: dict[str, Rule]):
+    def __init__(self, ctx: CheckContext, final: Response | None, rules: dict[str, Rule]):
         self.ctx = ctx
         self.final = final
         self.rules = rules
@@ -36,6 +37,7 @@ class Builder:
         *,
         response: Response | None = None,
         confidence: str = "confirmed",
+        detail: str = "",
     ) -> None:
         spec = self.rules[rule]
         shown = response or self.final
@@ -55,7 +57,7 @@ class Builder:
                 severity=spec.severity,
                 confidence=confidence,
                 title=spec.title.format(name=name),
-                explanation=spec.explanation.format(name=name),
+                explanation=spec.explanation.format(name=name) + detail,
                 recommendation=spec.recommendation,
                 evidence=evidence,
                 references=list(spec.references),
