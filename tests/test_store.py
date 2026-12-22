@@ -56,7 +56,12 @@ def test_private_files(tmp_path):
     assert mode(writer.path) == 0o700
     files = list(writer.path.iterdir())
     assert {f.name for f in files} >= {
-        "manifest.json", "plan.json", "results.json", "summary.md", "events.jsonl", "lock",
+        "manifest.json",
+        "plan.json",
+        "results.json",
+        "summary.md",
+        "events.jsonl",
+        "lock",
     }
     for f in files:
         assert mode(f) == 0o600, f.name
@@ -153,7 +158,9 @@ def test_recover_skips_locked_run(tmp_path):
     )
     proc = subprocess.Popen(
         [sys.executable, "-c", code, str(store.path_of(run_id) / "lock")],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
     )
     try:
         assert proc.stdout.readline().strip() == "ready"
@@ -192,9 +199,14 @@ def test_events_are_json_lines(tmp_path):
 def test_naive_datetime_rejected():
     with pytest.raises(ValidationError):
         RunManifest(
-            run_id="x", status="running", started_at=datetime(2026, 1, 1),
-            lazypen_version="0", python_version="3", environment={},
-            environment_path=None, registered=False,
+            run_id="x",
+            status="running",
+            started_at=datetime(2026, 1, 1),
+            lazypen_version="0",
+            python_version="3",
+            environment={},
+            environment_path=None,
+            registered=False,
         )
 
 

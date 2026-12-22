@@ -6,44 +6,61 @@ from lazypen.policy import validate_url_scope
 from lazypen.urls import canonical_url, origin_of, public_url
 
 
-@pytest.mark.parametrize("url,expected", [
-    ("HTTP://App.Test:80", "http://app.test/"),
-    ("https://app.test:443/a?x=1#y", "https://app.test/a"),
-    ("http://[::1]:8000/", "http://[::1]:8000/"),
-])
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("HTTP://App.Test:80", "http://app.test/"),
+        ("https://app.test:443/a?x=1#y", "https://app.test/a"),
+        ("http://[::1]:8000/", "http://[::1]:8000/"),
+    ],
+)
 def test_canonical_url(url, expected):
     assert canonical_url(url) == expected
 
 
-@pytest.mark.parametrize("url,expected", [
-    ("https://App.test:443/a/b?x=1", "https://app.test"),
-    ("https://app.test:8443/a", "https://app.test:8443"),
-    ("http://[::1]:8000/x", "http://[::1]:8000"),
-])
+@pytest.mark.parametrize(
+    "url,expected",
+    [
+        ("https://App.test:443/a/b?x=1", "https://app.test"),
+        ("https://app.test:8443/a", "https://app.test:8443"),
+        ("http://[::1]:8000/x", "http://[::1]:8000"),
+    ],
+)
 def test_origin_of(url, expected):
     assert origin_of(url) == expected
 
 
-@pytest.mark.parametrize("url", [
-    "ftp://app.test/", "http://u:p@app.test/", "http://app.test:99999/",
-    "http://app.test:0/", "/relative", "http://app test/", "",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "ftp://app.test/",
+        "http://u:p@app.test/",
+        "http://app.test:99999/",
+        "http://app.test:0/",
+        "/relative",
+        "http://app test/",
+        "",
+    ],
+)
 def test_canonical_url_rejects_invalid(url):
     with pytest.raises(ValueError):
         canonical_url(url)
 
 
-@pytest.mark.parametrize("url,allowed", [
-    ("http://app.test:8000/x?token=1", True),
-    ("http://app.test:8001/", False),
-    ("http://other.test:8000/", False),
-    ("ftp://app.test:8000/", False),
-    ("http://user:pw@app.test:8000/", False),
-    ("http://app.test:99999/", False),
-    ("http://app.test:0/", False),
-    ("http://app.test:8000/a b", False),
-    ("http://app.test:8000/a\\b", False),
-])
+@pytest.mark.parametrize(
+    "url,allowed",
+    [
+        ("http://app.test:8000/x?token=1", True),
+        ("http://app.test:8001/", False),
+        ("http://other.test:8000/", False),
+        ("ftp://app.test:8000/", False),
+        ("http://user:pw@app.test:8000/", False),
+        ("http://app.test:99999/", False),
+        ("http://app.test:0/", False),
+        ("http://app.test:8000/a b", False),
+        ("http://app.test:8000/a\\b", False),
+    ],
+)
 def test_url_scope(url, allowed):
     scope = Scope(allowed_hosts=["app.test"], allowed_ports=[8000])
     decision = validate_url_scope(url, scope)
@@ -57,9 +74,19 @@ def test_url_scope_cidr():
     assert validate_url_scope("http://127.0.0.1:8000/a", scope).allowed
 
 
-@pytest.mark.parametrize("path", [
-    "x", "//evil.test", "/a?b", "/a#b", "/a/../b", "/a\\b", "/a b", "/" + "a" * 200,
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "x",
+        "//evil.test",
+        "/a?b",
+        "/a#b",
+        "/a/../b",
+        "/a\\b",
+        "/a b",
+        "/" + "a" * 200,
+    ],
+)
 def test_invalid_extra_paths(path):
     with pytest.raises(ValidationError):
         ExtraPath(path=path, kind="telescope")

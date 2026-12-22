@@ -66,7 +66,10 @@ def test_headers_html_http():
     with Lab({"/": Reply(200, [HTML])}) as lab:
         result = one(lab, "http.headers")
     assert rules(result) == {
-        "csp_missing", "framing_missing", "referrer_policy_missing", "nosniff_missing"
+        "csp_missing",
+        "framing_missing",
+        "referrer_policy_missing",
+        "nosniff_missing",
     }
     assert not any("hsts" in r for r in rules(result))
     assert "header:strict-transport-security" not in result.verified
@@ -140,14 +143,19 @@ def test_frame_ancestors_wildcard_is_not_protection(policy, protected):
 
 def test_disclosure_hides_value():
     headers = [
-        ("Content-Type", "text/plain"), ("X-Content-Type-Options", "nosniff"),
-        ("X-Debug-Token", "s3cret"), ("X-Cache-Key", "k3y"), ("X-Powered-By", "PHP/8.3"),
+        ("Content-Type", "text/plain"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("X-Debug-Token", "s3cret"),
+        ("X-Cache-Key", "k3y"),
+        ("X-Powered-By", "PHP/8.3"),
     ]
     with Lab({"/": Reply(200, headers)}) as lab:
         result = one(lab, "http.headers")
     assert rules(result) == {"header_disclosure"}
     assert {f.location for f in result.findings} == {
-        "header:x-debug-token", "header:x-cache-key", "header:x-powered-by"
+        "header:x-debug-token",
+        "header:x-cache-key",
+        "header:x-powered-by",
     }
     dumped = result.model_dump_json()
     assert "s3cret" not in dumped and "k3y" not in dumped and "PHP/8.3" in dumped
@@ -204,8 +212,14 @@ def test_cookie_on_redirect():
 @pytest.mark.parametrize(
     ("headers", "expected", "severity"),
     [
-        ([("Access-Control-Allow-Origin", "https://lazypen.invalid"),
-          ("Access-Control-Allow-Credentials", "true")], "cors_reflected_credentials", "high"),
+        (
+            [
+                ("Access-Control-Allow-Origin", "https://lazypen.invalid"),
+                ("Access-Control-Allow-Credentials", "true"),
+            ],
+            "cors_reflected_credentials",
+            "high",
+        ),
         ([("Access-Control-Allow-Origin", "https://lazypen.invalid")], "cors_reflected", "low"),
         ([("Access-Control-Allow-Origin", "*")], "cors_wildcard", "info"),
         ([("Access-Control-Allow-Origin", "https://other.example")], None, None),

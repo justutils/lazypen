@@ -105,5 +105,3 @@ def gap_reason(exchange: Exchange) -> str | None:
 def is_html(response: Response) -> bool:
     types = response.values("content-type")
     return bool(types) and types[0].split(";")[0].strip().lower() in HTML_TYPES
-
-

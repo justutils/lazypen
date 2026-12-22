@@ -22,8 +22,11 @@ TELESCOPE = Reply(200, [HTML], b"<html><title>Telescope - Requests</title></html
 HORIZON = Reply(200, [HTML], b"<html><title>Horizon</title></html>")
 SWAGGER = Reply(200, [HTML], b'<div id="swagger-ui"></div>')
 EXPOSED = {
-    "/.env": ENV, "/.git/HEAD": GIT, "/telescope": TELESCOPE,
-    "/horizon": HORIZON, "/api/swagger": SWAGGER,
+    "/.env": ENV,
+    "/.git/HEAD": GIT,
+    "/telescope": TELESCOPE,
+    "/horizon": HORIZON,
+    "/api/swagger": SWAGGER,
 }
 
 
@@ -58,8 +61,11 @@ def test_detects_each_exposure():
         result = run(lab)
     found = by_rule(result)
     assert {r: f.severity for r, f in found.items()} == {
-        "env_exposed": "critical", "git_exposed": "high", "telescope_exposed": "high",
-        "horizon_exposed": "high", "swagger_exposed": "info",
+        "env_exposed": "critical",
+        "git_exposed": "high",
+        "telescope_exposed": "high",
+        "horizon_exposed": "high",
+        "swagger_exposed": "info",
     }
     assert all(f.status_code == 200 and f.confidence == "confirmed" for f in found.values())
     assert found["env_exposed"].location == "path:/.env"
@@ -116,7 +122,10 @@ def test_catch_all_matching_signature():
 
 def test_not_exposed():
     for reply in (
-        Reply(401), Reply(403), Reply(404), Reply(405),
+        Reply(401),
+        Reply(403),
+        Reply(404),
+        Reply(405),
         Reply(302, [("Location", "/login")]),
     ):
         with Lab({"/login": Reply(200, [HTML], b"<html>login</html>")}, default=reply) as lab:

@@ -86,9 +86,7 @@ app = typer.Typer(
 def main(ctx: typer.Context):
     if ctx.invoked_subcommand is None:
         typer.echo(ctx.get_help())
-        typer.echo(
-            "La TUI sarà disponibile nella fase 4; usa plan, run, show e retest dalla CLI."
-        )
+        typer.echo("La TUI sarà disponibile nella fase 4; usa plan, run, show e retest dalla CLI.")
 
 
 @app.command()
@@ -113,7 +111,8 @@ def _temporary_context(kind: str, value: str) -> PlanningContext:
         )
     elif target.kind == "network":
         scope = (
-            Scope(allowed_cidrs=[target.value]) if "/" in target.value
+            Scope(allowed_cidrs=[target.value])
+            if "/" in target.value
             else Scope(allowed_hosts=[target.value])
         )
     else:
@@ -152,14 +151,13 @@ def _context_from_options(
     return _temporary_context("network", network), None
 
 
-def _plan_for(
-    context: PlanningContext, tests: list[str] | None, groups: list[str] | None
-):
+def _plan_for(context: PlanningContext, tests: list[str] | None, groups: list[str] | None):
     explicit = tests is not None or groups is not None
     selection = None
     if explicit:
         selection = TestSelection(
-            include_tests=tests or [], include_groups=groups or [],
+            include_tests=tests or [],
+            include_groups=groups or [],
             exclude_tests=context.environment.tests.exclude_tests,
         )
     return build_plan(context, get_catalog(), selection, explicit_only=explicit)
@@ -220,9 +218,7 @@ def plan(
             _write_output(output, content)
 
 
-def _emit(
-    manifest: RunManifest, results: RunResults, path: Path, json_output: bool
-) -> None:
+def _emit(manifest: RunManifest, results: RunResults, path: Path, json_output: bool) -> None:
     try:
         if json_output:
             content = json.dumps(
@@ -255,11 +251,18 @@ def _execute(
     previous: RunResults | None = None,
 ) -> None:
     with _operational_errors(configuration=False):
-        outcome = asyncio.run(execute(
-            context, plan_result, get_catalog(), store,
-            environment_path=env_path, previous=previous,
-            progress=_progress, summarize=render_summary,
-        ))
+        outcome = asyncio.run(
+            execute(
+                context,
+                plan_result,
+                get_catalog(),
+                store,
+                environment_path=env_path,
+                previous=previous,
+                progress=_progress,
+                summarize=render_summary,
+            )
+        )
         _emit(outcome.manifest, outcome.results, outcome.path, json_output)
         code = exit_code(outcome.manifest, outcome.results)
     if code:
@@ -303,9 +306,7 @@ class _MissingEnvironment(Exception):
     """Il file ambiente registrato nell'esecuzione non è più leggibile."""
 
 
-def _retest_context(
-    manifest: RunManifest, env: Path | None
-) -> tuple[PlanningContext, Path | None]:
+def _retest_context(manifest: RunManifest, env: Path | None) -> tuple[PlanningContext, Path | None]:
     """Contesto attuale: i permessi vengono sempre dal file ambiente di oggi."""
     if not manifest.registered:
         if env is not None:
@@ -366,8 +367,7 @@ def retest(
         wanted |= {(c.check_id, c.subject) for c in previous.checks}
     elif not wanted:
         typer.echo(
-            "Nessun problema aperto da ricontrollare; "
-            "usa --all per ripetere tutti i controlli.",
+            "Nessun problema aperto da ricontrollare; usa --all per ripetere tutti i controlli.",
             err=json_output,
         )
         return

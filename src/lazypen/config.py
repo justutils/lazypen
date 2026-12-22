@@ -39,16 +39,29 @@ def validation_message(error: ValidationError) -> str:
     # Non mostrare input, messaggi custom o chiavi arbitrarie non validate.
     locations = []
     known = set(Environment.model_fields) | {
-        "kind", "value", "component_id", "concurrency", "requests_per_second",
-        "timeout_seconds", "max_requests", "max_extracted_records",
-        "allowed_hosts", "allowed_ports", "allowed_cidrs", "profile",
-        "include_tests", "include_groups", "exclude_tests", "extra_paths", "path",
+        "kind",
+        "value",
+        "component_id",
+        "concurrency",
+        "requests_per_second",
+        "timeout_seconds",
+        "max_requests",
+        "max_extracted_records",
+        "allowed_hosts",
+        "allowed_ports",
+        "allowed_cidrs",
+        "profile",
+        "include_tests",
+        "include_groups",
+        "exclude_tests",
+        "extra_paths",
+        "path",
     }
     for item in error.errors(include_input=False, include_context=False):
-        locations.append(".".join(
-            str(x) if isinstance(x, int) or x in known else "campo"
-            for x in item["loc"]
-        ) or "ambiente")
+        locations.append(
+            ".".join(str(x) if isinstance(x, int) or x in known else "campo" for x in item["loc"])
+            or "ambiente"
+        )
     return "Configurazione non valida: " + ", ".join(dict.fromkeys(locations))
 
 

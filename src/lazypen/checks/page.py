@@ -165,8 +165,11 @@ async def check_headers(ctx: CheckContext) -> CheckResult:
     if html:
         csp = [v for v in final.values("content-security-policy") if v.strip()]
         if not csp:
-            out.add("csp_missing", "header:content-security-policy",
-                    {"header": "content-security-policy"})
+            out.add(
+                "csp_missing",
+                "header:content-security-policy",
+                {"header": "content-security-policy"},
+            )
         out.verify("header:content-security-policy")
 
         frame = final.values("x-frame-options")
@@ -181,8 +184,9 @@ async def check_headers(ctx: CheckContext) -> CheckResult:
         out.verify("header:x-frame-options")
 
         if not final.values("referrer-policy"):
-            out.add("referrer_policy_missing", "header:referrer-policy",
-                    {"header": "referrer-policy"})
+            out.add(
+                "referrer_policy_missing", "header:referrer-policy", {"header": "referrer-policy"}
+            )
         out.verify("header:referrer-policy")
 
     sniff = final.values("x-content-type-options")
@@ -280,8 +284,9 @@ async def check_cors(ctx: CheckContext) -> CheckResult:
         out.gaps.append(Gap(location="*", reason=reason))
         return out.result()
     allow = [v.strip() for v in final.values("access-control-allow-origin")]
-    credentials = any(v.strip().lower() == "true"
-                      for v in final.values("access-control-allow-credentials"))
+    credentials = any(
+        v.strip().lower() == "true" for v in final.values("access-control-allow-credentials")
+    )
     evidence = {"origin_sent": CORS_ORIGIN}
     if allow:
         evidence["access-control-allow-origin"] = clean_text(allow[0])

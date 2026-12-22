@@ -141,11 +141,7 @@ async def check_exposures(ctx: CheckContext) -> CheckResult:
     canary_path = f"/lazypen-{secrets.token_hex(8)}"
     canary = await _probe(ctx, canary_path, LARGE_BODY)
     canary_response: Response | None = None
-    if (
-        isinstance(canary, Exchange)
-        and gap_reason(canary) is None
-        and not _encoded(canary.final)
-    ):
+    if isinstance(canary, Exchange) and gap_reason(canary) is None and not _encoded(canary.final):
         canary_response = canary.final
     # Con la richiesta di confronto inconclusa i problemi sono solo probabili.
     confidence = "confirmed" if canary_response is not None else "probable"

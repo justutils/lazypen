@@ -6,7 +6,8 @@ from lazypen.config import ConfigurationError, load_environment
 
 def base():
     return {
-        "id": "dev", "name": "Sviluppo",
+        "id": "dev",
+        "name": "Sviluppo",
         "targets": [{"id": "web", "kind": "url", "value": "http://localhost:8000"}],
         "scope": {"allowed_hosts": ["localhost"], "allowed_ports": [8000]},
     }
@@ -28,44 +29,50 @@ def test_load_relative_source(tmp_path):
     assert not env.destructive_enabled
 
 
-@pytest.mark.parametrize("patch", [
-    {"unknown": "sentinel-secret"},
-    {"registered": True},
-    {"destructive_enabled": "false"},
-    {"schema_version": "9.0"},
-    {"targets": []},
-    {"targets": base()["targets"] * 2},
-    {"limits": {"concurrency": 0}},
-    {"limits": {"max_requests": -1}},
-    {"limits": {"timeout_seconds": None}},
-    {"limits": {"requests_per_second": float("inf")}},
-    {"permissions": {"extract_data": "true"}},
-    {"components": {"features": {"upload": "false"}}},
-])
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"unknown": "sentinel-secret"},
+        {"registered": True},
+        {"destructive_enabled": "false"},
+        {"schema_version": "9.0"},
+        {"targets": []},
+        {"targets": base()["targets"] * 2},
+        {"limits": {"concurrency": 0}},
+        {"limits": {"max_requests": -1}},
+        {"limits": {"timeout_seconds": None}},
+        {"limits": {"requests_per_second": float("inf")}},
+        {"permissions": {"extract_data": "true"}},
+        {"components": {"features": {"upload": "false"}}},
+    ],
+)
 def test_invalid_environment_redacted(tmp_path, patch):
     with pytest.raises(ConfigurationError) as exc:
         load_environment(write(tmp_path, base() | patch))
     assert "sentinel-secret" not in str(exc.value)
 
 
-@pytest.mark.parametrize("kind,value", [
-    ("url", "http://user:sentinel-secret@localhost"),
-    ("url", "https://localhost/?token=sentinel-secret"),
-    ("url", "https://localhost/#sentinel-secret"),
-    ("url", "ftp://localhost"),
-    ("url", "http://127.1"),
-    ("url", "http://0177.0.0.1"),
-    ("url", "http://0x7f000001"),
-    ("url", "http://２１３０７０６４３３"),
-    ("url", "http://127。1"),
-    ("url", "http://０x７f.１"),
-    ("url", "http://localhost:99999"),
-    ("url", "http://localhost\\@other"),
-    ("network", "-sV"),
-    ("network", "*.example.org"),
-    ("network", "127.1"),
-    ("source", "/does/not/exist/sentinel-secret"),
-])
+@pytest.mark.parametrize(
+    "kind,value",
+    [
+        ("url", "http://user:sentinel-secret@localhost"),
+        ("url", "https://localhost/?token=sentinel-secret"),
+        ("url", "https://localhost/#sentinel-secret"),
+        ("url", "ftp://localhost"),
+        ("url", "http://127.1"),
+        ("url", "http://0177.0.0.1"),
+        ("url", "http://0x7f000001"),
+        ("url", "http://２１３０７０６４３３"),
+        ("url", "http://127。1"),
+        ("url", "http://０x７f.１"),
+        ("url", "http://localhost:99999"),
+        ("url", "http://localhost\\@other"),
+        ("network", "-sV"),
+        ("network", "*.example.org"),
+        ("network", "127.1"),
+        ("source", "/does/not/exist/sentinel-secret"),
+    ],
+)
 def test_invalid_targets_do_not_leak(tmp_path, kind, value):
     data = base() | {"targets": [{"id": "bad", "kind": kind, "value": value}]}
     with pytest.raises(ConfigurationError) as exc:
@@ -73,10 +80,17 @@ def test_invalid_targets_do_not_leak(tmp_path, kind, value):
     assert "sentinel-secret" not in str(exc.value)
 
 
-@pytest.mark.parametrize("text", [
-    "[]", "id: one\nid: two", "a: &x {}\nb: *x", "!unsafe value", "[broken",
-    "id: sentinel-secret\npassword: sentinel-secret",
-])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[]",
+        "id: one\nid: two",
+        "a: &x {}\nb: *x",
+        "!unsafe value",
+        "[broken",
+        "id: sentinel-secret\npassword: sentinel-secret",
+    ],
+)
 def test_invalid_yaml(tmp_path, text):
     path = tmp_path / "env.yaml"
     path.write_text(text)
@@ -101,8 +115,11 @@ def test_ipv6_and_idna_normalization(tmp_path):
             {"id": "net", "kind": "network", "value": "2001:db8::/64"},
             {"id": "dns", "kind": "network", "value": "BÜCHER.example."},
         ],
-        "scope": {"allowed_hosts": ["::1", "BÜCHER.example."],
-                  "allowed_cidrs": ["2001:db8::/64"], "allowed_ports": [443]},
+        "scope": {
+            "allowed_hosts": ["::1", "BÜCHER.example."],
+            "allowed_cidrs": ["2001:db8::/64"],
+            "allowed_ports": [443],
+        },
     }
     env = load_environment(write(tmp_path, data))
     assert env.targets[0].value == "https://[::1]/"

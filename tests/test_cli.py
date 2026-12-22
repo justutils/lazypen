@@ -37,16 +37,22 @@ def test_catalog_marks_availability():
     catalog = json.loads(result.stdout)
     assert len(catalog) == 7
     assert {t["id"] for t in catalog if t["implemented"]} == {
-        "http.headers", "http.cookies", "http.cors", "http.exposures",
+        "http.headers",
+        "http.cookies",
+        "http.cors",
+        "http.exposures",
     }
 
 
-@pytest.mark.parametrize("args", [
-    ["--env", "examples/development.yaml"],
-    ["--url", "https://example.org"],
-    ["--network", "10.0.0.0/24"],
-    ["--network", "::1"],
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["--env", "examples/development.yaml"],
+        ["--url", "https://example.org"],
+        ["--network", "10.0.0.0/24"],
+        ["--network", "::1"],
+    ],
+)
 def test_plan_json_without_side_effects(args):
     result = runner.invoke(app, ["plan", *args, "--json"])
     assert result.exit_code == 0, result.output
@@ -55,7 +61,10 @@ def test_plan_json_without_side_effects(args):
     assert len(plan["items"]) == 7
     assert all(i["status"] in {"eligible", "unavailable", "excluded"} for i in plan["items"])
     assert {i["test_id"] for i in plan["items"] if i["status"] == "eligible"} <= {
-        "http.headers", "http.cookies", "http.cors", "http.exposures",
+        "http.headers",
+        "http.cookies",
+        "http.cors",
+        "http.exposures",
     }
     assert plan["registered"] is (args[0] == "--env")
 
@@ -67,14 +76,18 @@ def test_source_plan(tmp_path):
     assert source["status"] == "unavailable"
 
 
-@pytest.mark.parametrize("args", [
-    [], ["--url", "https://localhost", "--network", "localhost"],
-    ["--url", "https://localhost", "--test", "missing"],
-    ["--url", "https://localhost", "--group", "missing"],
-    ["--url", "http://user:sentinel-secret@localhost"],
-    ["--url", "https://localhost/?token=sentinel-secret"],
-    ["--network", "127.1"],
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        [],
+        ["--url", "https://localhost", "--network", "localhost"],
+        ["--url", "https://localhost", "--test", "missing"],
+        ["--url", "https://localhost", "--group", "missing"],
+        ["--url", "http://user:sentinel-secret@localhost"],
+        ["--url", "https://localhost/?token=sentinel-secret"],
+        ["--network", "127.1"],
+    ],
+)
 def test_invalid_usage_is_redacted(args):
     result = runner.invoke(app, ["plan", *args])
     assert result.exit_code == 2, result.output
@@ -83,11 +96,13 @@ def test_invalid_usage_is_redacted(args):
 
 
 def test_single_test_selection():
-    result = runner.invoke(app, ["plan", "--url", "https://localhost", "--test",
-                                 "http.headers", "--json"])
+    result = runner.invoke(
+        app, ["plan", "--url", "https://localhost", "--test", "http.headers", "--json"]
+    )
     assert result.exit_code == 0, result.output
-    selected = [i["test_id"] for i in json.loads(result.stdout)["items"]
-                if i["status"] != "excluded"]
+    selected = [
+        i["test_id"] for i in json.loads(result.stdout)["items"] if i["status"] != "excluded"
+    ]
     assert selected == ["http.headers"]
 
 
@@ -134,8 +149,9 @@ def test_symlink_output_not_followed(tmp_path):
 def test_file_errors_exit_one(tmp_path):
     result = runner.invoke(app, ["plan", "--env", str(tmp_path / "absent")])
     assert result.exit_code == 1
-    result = runner.invoke(app, ["plan", "--network", "localhost", "--output",
-                                 str(tmp_path / "missing" / "plan")])
+    result = runner.invoke(
+        app, ["plan", "--network", "localhost", "--output", str(tmp_path / "missing" / "plan")]
+    )
     assert result.exit_code == 1
 
 
@@ -148,12 +164,15 @@ def test_out_of_scope_configuration_exit_two(tmp_path):
     assert "ambito" in result.output
 
 
-@pytest.mark.parametrize("args", [
-    ["plan", "--url", "https://localhost", "https://user:sentinel-secret@localhost"],
-    ["plan", "--url", "https://localhost", "--sentinel-secret"],
-    ["--sentinel-secret"],
-    ["sentinel-secret"],
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["plan", "--url", "https://localhost", "https://user:sentinel-secret@localhost"],
+        ["plan", "--url", "https://localhost", "--sentinel-secret"],
+        ["--sentinel-secret"],
+        ["sentinel-secret"],
+    ],
+)
 def test_parser_errors_never_echo_raw_arguments(args):
     result = runner.invoke(app, args)
     assert result.exit_code == 2
@@ -161,10 +180,13 @@ def test_parser_errors_never_echo_raw_arguments(args):
     assert "Traceback" not in result.output
 
 
-@pytest.mark.parametrize("args", [
-    ["plan", "--url"],
-    ["plan", "--bogus-secret=abc"],
-])
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["plan", "--url"],
+        ["plan", "--bogus-secret=abc"],
+    ],
+)
 def test_parser_errors_use_safe_message_once(args):
     result = runner.invoke(app, args)
     assert result.exit_code == 2

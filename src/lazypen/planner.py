@@ -47,9 +47,13 @@ def build_plan(
     for target in env.targets:
         for test in sorted(catalog, key=lambda t: t.id):
             selected = (
-                not explicit_only
-                and (selection.profile == "auto" or test.group in _PROFILES[selection.profile])
-            ) or test.id in selection.include_tests or test.group in selection.include_groups
+                (
+                    not explicit_only
+                    and (selection.profile == "auto" or test.group in _PROFILES[selection.profile])
+                )
+                or test.id in selection.include_tests
+                or test.group in selection.include_groups
+            )
             status = "excluded"
             warnings = []
             if test.id in selection.exclude_tests:
@@ -64,7 +68,8 @@ def build_plan(
                 reason = "missing_feature"
             else:
                 warnings = [
-                    f"feature_unverified:{f}" for f in test.required_features
+                    f"feature_unverified:{f}"
+                    for f in test.required_features
                     if f not in env.components.features
                 ]
                 decision = evaluate_effects(context, test)
@@ -78,10 +83,17 @@ def build_plan(
                 else:
                     status, reason = "eligible", "allowed"
                     seen.add((test.id, subject_of(test, target)))
-            items.append(PlanItem(
-                target_id=target.id, test_id=test.id, revision=test.revision,
-                status=status, reason=reason, effects=test.effects, warnings=warnings,
-            ))
+            items.append(
+                PlanItem(
+                    target_id=target.id,
+                    test_id=test.id,
+                    revision=test.revision,
+                    status=status,
+                    reason=reason,
+                    effects=test.effects,
+                    warnings=warnings,
+                )
+            )
     return Plan(environment_id=env.id, registered=context.registered, items=items)
 
 

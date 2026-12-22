@@ -43,8 +43,7 @@ def normalize_host(value: str) -> str:
     ):
         raise ValueError("Indirizzo ambiguo")
     if len(value) > 253 or not all(
-        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part)
-        for part in value.split(".")
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", part) for part in value.split(".")
     ):
         raise ValueError("Host non valido")
     return value
@@ -99,9 +98,7 @@ class Target(Model):
 class Scope(Model):
     allowed_hosts: list[str] = Field(default_factory=list)
     allowed_cidrs: list[str] = Field(default_factory=list)
-    allowed_ports: list[Annotated[StrictInt, Field(ge=1, le=65535)]] = Field(
-        default_factory=list
-    )
+    allowed_ports: list[Annotated[StrictInt, Field(ge=1, le=65535)]] = Field(default_factory=list)
 
     @field_validator("allowed_hosts")
     @classmethod
@@ -166,8 +163,7 @@ class ExtraPath(Model):
             not value.startswith("/")
             or value.startswith("//")
             or any(
-                c.isspace() or unicodedata.category(c).startswith("C") or c in "?#\\"
-                for c in value
+                c.isspace() or unicodedata.category(c).startswith("C") or c in "?#\\" for c in value
             )
             # Anche codificati (%2e): il server li normalizzerebbe uscendo dal percorso.
             or {".", ".."} & {s.lower().replace("%2e", ".") for s in value.split("/")}
