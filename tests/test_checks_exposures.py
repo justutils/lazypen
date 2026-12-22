@@ -74,6 +74,17 @@ def test_swagger_json():
         assert "swagger_exposed" in by_rule(run(lab))
 
 
+def test_swagger_deeply_nested_json_not_recognised():
+    body = b"[" * 200_000 + b"]" * 200_000
+    with Lab({**EXPOSED, "/api/swagger": Reply(200, [JSON], body)}) as lab:
+        result = run(lab)
+    assert result.status == "completed"
+    assert "swagger_exposed" not in by_rule(result)
+    assert "env_exposed" in by_rule(result)
+    assert "path:/api/swagger" in result.verified
+    assert any(n.startswith("/api/swagger:") for n in result.notes)
+
+
 def test_env_content_never_kept():
     with Lab({"/.env": ENV}) as lab:
         result = run(lab)

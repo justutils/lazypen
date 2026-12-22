@@ -89,7 +89,8 @@ def _is_swagger(response: Response) -> bool:
         return True
     try:
         data = json.loads(response.body)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # Un JSON annidato oltre il limite dell'interprete è solo "non riconosciuto".
         return False
     return isinstance(data, dict) and ("openapi" in data or "swagger" in data)
 
