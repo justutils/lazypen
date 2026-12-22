@@ -1,0 +1,197 @@
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from lazypen.models import Plan
+from lazypen.results import RunManifest, RunResults
+from lazypen.store import RunStore, StoreError, default_root
+
+
+def manifest(run_id: str, status: str = "running", **extra) -> RunManifest:
+    return RunManifest(
+        run_id=run_id,
+        status=status,
+        started_at=datetime(2026, 1, 1, tzinfo=UTC),
+        lazypen_version="0.1.0",
+        python_version="3.12",
+        environment={"id": "lab"},
+        environment_path=None,
+        registered=False,
+        **extra,
+    )
+
+
+def mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_private_files(tmp_path):
+    old = os.umask(0)
+    try:
+        store = RunStore(tmp_path / "data")
+        writer = store.create()
+        writer.save_manifest(manifest(writer.run_id))
+        writer.save_plan(Plan(environment_id="lab", registered=False, items=[]))
+        writer.save_results(RunResults(run_id=writer.run_id))
+        writer.save_summary("# ok")
+        writer.event("started", n=1)
+        writer.close()
+    finally:
+        os.umask(old)
+    assert mode(store.runs) == 0o700
+    assert mode(writer.path) == 0o700
+    files = list(writer.path.iterdir())
+    assert {f.name for f in files} >= {
+        "manifest.json", "plan.json", "results.json", "summary.md", "events.jsonl", "lock",
+    }
+    for f in files:
+        assert mode(f) == 0o600, f.name
+
+
+def test_run_id(tmp_path):
+    store = RunStore(tmp_path)
+    a, b = store.create(), store.create()
+    assert re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{4}", a.run_id)
+    assert a.run_id != b.run_id and a.path != b.path
+    a.close()
+    b.close()
+
+
+def test_round_trip(tmp_path):
+    store = RunStore(tmp_path)
+    writer = store.create()
+    m = manifest(writer.run_id, resolved={"a.test": ["127.0.0.1"]}, requests_sent=3)
+    r = RunResults(run_id=writer.run_id)
+    writer.save_manifest(m)
+    writer.save_results(r)
+    writer.close()
+    assert store.load(writer.run_id) == (m, r)
+
+
+@pytest.mark.parametrize("run_id", ["../../x", "", "20260101T000000Z-abcd", "a/b"])
+def test_invalid_or_missing_id(tmp_path, run_id):
+    store = RunStore(tmp_path)
+    with pytest.raises(StoreError):
+        store.load(run_id)
+    with pytest.raises(StoreError):
+        store.path_of(run_id)
+
+
+def test_corrupt_json(tmp_path):
+    store = RunStore(tmp_path)
+    writer = store.create()
+    writer.save_manifest(manifest(writer.run_id))
+    writer.close()
+    results = writer.path / "results.json"
+    for content in ('{"schema_version": "1.0", "run_i', '{"run_id": "x", "segreto": "SEGRETO"}'):
+        results.write_text(content)
+        with pytest.raises(StoreError) as exc:
+            store.load(writer.run_id)
+        assert "SEGRETO" not in str(exc.value) and "run_i" not in str(exc.value)
+
+
+def test_atomic_write(tmp_path, monkeypatch):
+    store = RunStore(tmp_path)
+    writer = store.create()
+    writer.save_summary("vecchio")
+
+    def boom(*_):
+        raise OSError("boom")
+
+    monkeypatch.setattr("lazypen.store.os.replace", boom)
+    with pytest.raises(StoreError):
+        writer.save_summary("nuovo")
+    monkeypatch.undo()
+    assert (writer.path / "summary.md").read_text() == "vecchio"
+    assert sorted(p.name for p in writer.path.iterdir()) == ["lock", "summary.md"]
+    writer.close()
+
+
+def _make_running(store: RunStore) -> str:
+    writer = store.create()
+    writer.save_manifest(manifest(writer.run_id))
+    run_id = writer.run_id
+    writer.close()  # chiusura senza stato finale: simula un processo morto
+    return run_id
+
+
+def test_recover(tmp_path):
+    store = RunStore(tmp_path)
+    run_id = _make_running(store)
+    (store.runs / "20260101T000000Z-0000").mkdir()  # senza manifest: ignorata
+    assert store.recover(lambda m, r: f"stato {m.status}") == [run_id]
+    m, _ = store.load(run_id)
+    assert m.status == "interrupted" and m.ended_at is not None
+    assert (store.path_of(run_id) / "summary.md").read_text() == "stato interrupted"
+    assert store.recover() == []
+
+
+def test_recover_skips_locked_run(tmp_path):
+    store = RunStore(tmp_path)
+    run_id = _make_running(store)
+    code = (
+        "import fcntl,sys;f=open(sys.argv[1],'a');fcntl.flock(f,fcntl.LOCK_EX);"
+        "print('ready',flush=True);sys.stdin.readline()"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, str(store.path_of(run_id) / "lock")],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    )
+    try:
+        assert proc.stdout.readline().strip() == "ready"
+        assert store.recover() == []
+        assert store.load(run_id)[0].status == "running"
+    finally:
+        proc.communicate("\n", timeout=10)
+    assert store.recover() == [run_id]
+
+
+def test_finished_run_is_immutable(tmp_path):
+    writer = RunStore(tmp_path).create()
+    writer.close()
+    writer.close()
+    for call in (
+        lambda: writer.save_manifest(manifest(writer.run_id)),
+        lambda: writer.save_plan(Plan(environment_id="lab", registered=False, items=[])),
+        lambda: writer.save_results(RunResults(run_id=writer.run_id)),
+        lambda: writer.save_summary("x"),
+        lambda: writer.event("x"),
+    ):
+        with pytest.raises(StoreError):
+            call()
+
+
+def test_events_are_json_lines(tmp_path):
+    writer = RunStore(tmp_path).create()
+    writer.event("check_done", check="headers", count=2)
+    writer.event("end")
+    writer.close()
+    lines = [json.loads(x) for x in (writer.path / "events.jsonl").read_text().splitlines()]
+    assert lines[0]["kind"] == "check_done" and lines[0]["count"] == 2
+    assert lines[0]["ts"].endswith("+00:00")
+
+
+def test_naive_datetime_rejected():
+    with pytest.raises(ValidationError):
+        RunManifest(
+            run_id="x", status="running", started_at=datetime(2026, 1, 1),
+            lazypen_version="0", python_version="3", environment={},
+            environment_path=None, registered=False,
+        )
+
+
+def test_xdg(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    assert default_root() == tmp_path / "lazypen"
+    monkeypatch.setenv("XDG_DATA_HOME", "relativo/dir")
+    assert default_root() == Path.home() / ".local" / "share" / "lazypen"
+    monkeypatch.delenv("XDG_DATA_HOME")
+    assert default_root() == Path.home() / ".local" / "share" / "lazypen"
