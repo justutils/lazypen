@@ -18,13 +18,21 @@ from lazypen.planner import build_plan
 from lazypen.render import render_plan
 
 _SAFE_USAGE_MESSAGE = "Parametri non validi. Usa --help per la sintassi."
-# Le versioni recenti di Typer includono una copia propria di Click con eccezioni distinte.
+# Typer recente include una copia propria di Click: le sue eccezioni non derivano da click.
 try:
     from typer._click.exceptions import UsageError as _TyperUsageError
 except ImportError:
+    _TyperUsageError = None
     _USAGE_ERRORS: tuple[type[Exception], ...] = (click.UsageError,)
 else:
     _USAGE_ERRORS = (click.UsageError, _TyperUsageError)
+
+
+def _safe_usage_error(exc, ctx):
+    """Errore generico della stessa famiglia, senza i parametri originali."""
+    vendored = _TyperUsageError is not None and isinstance(exc, _TyperUsageError)
+    base = _TyperUsageError if vendored else click.UsageError
+    return base(_SAFE_USAGE_MESSAGE, ctx=ctx)
 
 
 class _SafeErrorsGroup(TyperGroup):
@@ -34,13 +42,13 @@ class _SafeErrorsGroup(TyperGroup):
         try:
             return super().parse_args(ctx, args)
         except _USAGE_ERRORS as exc:
-            raise type(exc)(_SAFE_USAGE_MESSAGE, ctx=ctx) from None
+            raise _safe_usage_error(exc, ctx) from None
 
     def invoke(self, ctx):
         try:
             return super().invoke(ctx)
         except _USAGE_ERRORS as exc:
-            raise type(exc)(_SAFE_USAGE_MESSAGE, ctx=ctx) from None
+            raise _safe_usage_error(exc, ctx) from None
 
 
 app = typer.Typer(

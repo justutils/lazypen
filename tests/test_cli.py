@@ -150,3 +150,18 @@ def test_parser_errors_never_echo_raw_arguments(args):
     assert result.exit_code == 2
     assert "sentinel-secret" not in result.output
     assert "Traceback" not in result.output
+
+
+@pytest.mark.parametrize("args", [
+    ["plan", "--url"],
+    ["plan", "--bogus-secret=abc"],
+])
+def test_parser_errors_use_safe_message_once(args):
+    result = runner.invoke(app, args)
+    assert result.exit_code == 2
+    assert result.output.count("Parametri non validi. Usa --help per la sintassi.") == 1
+    assert "No such option" not in result.output
+    assert "bogus-secret" not in result.output
+    assert "abc" not in result.output
+    assert "Traceback" not in result.output
+    assert not isinstance(result.exception, TypeError)
