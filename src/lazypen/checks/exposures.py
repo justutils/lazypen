@@ -181,7 +181,11 @@ async def check_exposures(ctx: "CheckContext") -> CheckResult:
         if final.status != 200:
             continue
         signature = SIGNATURES[rule]
-        if not signature(final) or (canary_response is not None and signature(canary_response)):
+        if not signature(final) or (
+            canary_response is not None
+            and canary_response.status == 200
+            and signature(canary_response)
+        ):
             notes.append(f"{path}: risposta 200 con contenuto non riconosciuto")
             continue
         out.add(rule, location, {"path": path}, response=final, confidence=confidence)

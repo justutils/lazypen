@@ -220,3 +220,9 @@ def test_unrecognised_200_gets_one_note():
     assert [n for n in result.notes if n.startswith("/.env:")] == [
         "/.env: risposta 200 con contenuto non riconosciuto"
     ]
+
+
+def test_non_200_canary_never_suppresses():
+    with Lab({"/.env": ENV}, default=Reply(404, [TEXT], ENV.body)) as lab:
+        result = run(lab)
+    assert by_rule(result)["env_exposed"].confidence == "confirmed"
