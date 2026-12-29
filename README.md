@@ -48,6 +48,10 @@ Installazione come comando utente: `uv tool install .`, poi
 
 Sviluppo: `uv sync`, poi `uv run pytest` e `uv run ruff check`.
 
+Nuova versione: aggiornare il numero in `pyproject.toml` e in
+`src/lazypen/__init__.py`, eseguire `uv lock` e aggiungere la sezione in
+[CHANGELOG.md](CHANGELOG.md). Dopo il merge su `master` tag e release si creano da soli.
+
 ## Direzione tecnica
 
 - Python, Textual per la TUI, Typer per la CLI e Pydantic per i modelli.
